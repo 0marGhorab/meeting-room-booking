@@ -23,6 +23,8 @@ dotnet run --project src/RoomBooking.Api
 - API: `http://localhost:5080`
 - Swagger UI (Development only): `http://localhost:5080/swagger`
 
+On first start the API creates a SQLite database file, `src/RoomBooking.Api/roombooking.db`, and seeds the five office rooms. To start again from an empty database, stop the API and delete that file.
+
 **Run the tests:**
 
 ```bash
@@ -54,10 +56,20 @@ backend/
 | Plain xUnit `Assert` | FluentAssertions | No extra dependency; FluentAssertions v8+ is under a commercial licence. | Slightly less readable assertion messages. |
 | Backend and frontend in sibling folders (`backend/`, `frontend/`) of one repository | Separate repositories, or the .NET solution at the repo root | The assessment asks for both projects in one repository; sibling folders keep each toolchain self-contained. | One extra `cd` in the run instructions. |
 | HTTP only on a fixed port (5080) in the launch profile | Default template HTTPS profile with redirection | Runs on a clean machine without trusting a dev certificate; fixed port so the Angular app knows where to call. | Not suitable for production as-is; HTTPS would be terminated by a reverse proxy there. |
+| SQLite file database | EF Core InMemory provider | Real relational behaviour: foreign keys, `ON DELETE RESTRICT`, indexes and real SQL translation. Bookings survive a restart. Tests use SQLite in memory too, so they exercise the same provider as production. The InMemory provider enforces no constraints and is [discouraged by Microsoft for testing](https://learn.microsoft.com/ef/core/testing/choosing-a-testing-strategy#inmemory-provider). | A file appears on disk; SQLite allows a single writer at a time (fine at this scale). |
+| `EnsureCreated()` at startup | EF Core migrations applied with `Database.Migrate()` | Zero setup and no generated migration files for a two-table schema that is created fresh on every clean clone. | `EnsureCreated` cannot evolve an existing schema: after a model change the `.db` file must be deleted. A real product would switch to migrations before its first release. |
+| Rooms seeded with `HasData` (fixed Ids) | Seeding in code at startup when the table is empty | Seed data is part of the model, so it is applied by `EnsureCreated` and would be applied by migrations unchanged. Fixed Ids give the frontend and tests stable room ids. | Changing the seed means changing the model. |
+| Booking times stored as `DateTime` holding office wall-clock time (`Africa/Cairo`, `DateTimeKind.Unspecified`) | `DateTimeOffset`, or `DateTime` in UTC | The booking rules ("08:00 to 20:00", "same day") are about the office's local day, so storing local wall-clock time makes the rules and the "bookings on a day" query direct comparisons. EF Core's SQLite provider cannot translate comparisons or ordering on `DateTimeOffset`, while `DateTime` is stored as sortable ISO-8601 text and compares correctly in SQL. | Times are only meaningful together with the office time zone; a multi-office version would need a zone per room or UTC storage. |
+| `ON DELETE RESTRICT` from `Booking.RoomId` to `Room` | Cascade delete | Deleting a room should never silently erase its bookings. | Removing a room requires dealing with its bookings first. |
+| One composite index on `(RoomId, StartTime, EndTime)` | No index, or separate indexes | Covers both queries the API runs: the overlap check and the per-room, per-day schedule. | None at this size. |
+| Field length limits defined once as constants on the entities (`Room.NameMaxLength`, `Booking.TitleMaxLength`, `Booking.BookedByMaxLength`) | Duplicating the numbers in the validator | The database configuration and the request validator share one source. | SQLite does not enforce `TEXT` lengths, so the limits are enforced by the validator, not the database. |
 
 ### Assumptions
 
-*To be completed as the backend is built.*
+- **Rooms are fixed.** Five rooms are seeded; there is no room management, as the assessment says.
+- **`CreatedAt` is set by the server** when a booking is created and is never accepted from the client.
+
+*More to be added as the backend is built.*
 
 ### Booking rules
 
@@ -69,11 +81,16 @@ backend/
 
 ### Known limitations
 
-*To be completed.*
+- The schema is created with `EnsureCreated`, so a model change needs the `roombooking.db` file deleted (no migrations).
+- SQLite file database: one writer at a time, single machine.
+
+*More to be added as the backend is built.*
 
 ### What I would improve with more time
 
-*To be completed.*
+- Switch from `EnsureCreated` to EF Core migrations.
+
+*More to be added as the backend is built.*
 
 ---
 
