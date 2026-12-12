@@ -1,0 +1,268 @@
+using RoomBooking.Api.Dtos;
+using RoomBooking.Api.Exceptions;
+using RoomBooking.Api.Models;
+using RoomBooking.Api.Services;
+using RoomBooking.Tests.TestInfrastructure;
+using static RoomBooking.Api.Services.BookingErrors;
+
+namespace RoomBooking.Tests.Services;
+
+public class BookingValidatorTests
+{
+    // "Now" is early morning on the booking day, so every slot of that day is in the future
+    // and the working-hours tests are not mixed up with the past rule.
+    private static readonly DateTime Day = new(2026, 12, 14);
+    private readonly FakeClock _clock = new(Day.AddHours(7));
+    private readonly BookingValidator _validator;
+
+    public BookingValidatorTests()
+    {
+        _validator = new BookingValidator(_clock);
+    }
+
+    // ---- Valid request -------------------------------------------------------------------
+
+    [Fact]
+    public void ValidRequest_ReturnsValidatedBooking_WithTrimmedText()
+    {
+        var request = Request("09:00", "10:00") with { Title = "  Sprint planning ", BookedBy = " test.user@example.com " };
+
+        var result = _validator.Validate(request);
+
+        Assert.Equal(new ValidatedBooking(1, "Sprint planning", "test.user@example.com", At("09:00"), At("10:00")), result);
+    }
+
+    // ---- Required fields and lengths -----------------------------------------------------
+
+    [Fact]
+    public void MissingFields_AreAllReportedTogether_WithoutDependentErrors()
+    {
+        var errors = ValidationErrors(new CreateBookingRequest());
+
+        Assert.Equal(5, errors.Count);
+        Assert.Equal([RoomIdRequired], errors[RoomIdField]);
+        Assert.Equal([TitleRequired], errors[TitleField]);
+        Assert.Equal([BookedByRequired], errors[BookedByField]);
+        Assert.Equal([StartTimeRequired], errors[StartTimeField]);
+        Assert.Equal([EndTimeRequired], errors[EndTimeField]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void BlankTitleAndBookedBy_AreReportedAsRequired(string blank)
+    {
+        var errors = ValidationErrors(Request("09:00", "10:00") with { Title = blank, BookedBy = blank });
+
+        Assert.Equal([TitleRequired], errors[TitleField]);
+        Assert.Equal([BookedByRequired], errors[BookedByField]);
+    }
+
+    [Fact]
+    public void MissingEndTime_ChecksStartTimeOnly()
+    {
+        _clock.OfficeNow = Day.AddHours(12);
+
+        var errors = ValidationErrors(Request("09:00", "10:00") with { EndTime = null });
+
+        Assert.Equal([StartInPast], errors[StartTimeField]);
+        Assert.Equal([EndTimeRequired], errors[EndTimeField]);
+    }
+
+    [Fact]
+    public void TextAtMaxLength_IsAccepted()
+    {
+        var request = Request("09:00", "10:00") with
+        {
+            Title = new string('t', Booking.TitleMaxLength),
+            BookedBy = new string('b', Booking.BookedByMaxLength),
+        };
+
+        _validator.Validate(request);
+    }
+
+    [Fact]
+    public void TextOverMaxLength_IsRejected()
+    {
+        var request = Request("09:00", "10:00") with
+        {
+            Title = new string('t', Booking.TitleMaxLength + 1),
+            BookedBy = new string('b', Booking.BookedByMaxLength + 1),
+        };
+
+        var errors = ValidationErrors(request);
+
+        Assert.Equal([TitleTooLong], errors[TitleField]);
+        Assert.Equal([BookedByTooLong], errors[BookedByField]);
+    }
+
+    // ---- Rule 2: end after start, not in the past -----------------------------------------
+
+    [Fact]
+    public void EndEqualToStart_IsRejected()
+    {
+        var errors = ValidationErrors(Request("10:00", "10:00"));
+
+        Assert.Equal([EndNotAfterStart], errors[EndTimeField]);
+    }
+
+    [Fact]
+    public void EndBeforeStart_IsRejected()
+    {
+        var errors = ValidationErrors(Request("11:00", "10:00"));
+
+        Assert.Equal([EndNotAfterStart], errors[EndTimeField]);
+    }
+
+    [Fact]
+    public void NegativeDuration_DoesNotSlipThroughOrTriggerTheFourHourCheck()
+    {
+        // 19:00 back to 09:00 is -10 hours: only "end after start" applies.
+        var errors = ValidationErrors(Request("19:00", "09:00"));
+
+        Assert.Equal([EndNotAfterStart], errors[EndTimeField]);
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public void StartBeforeNow_IsRejected()
+    {
+        _clock.OfficeNow = At("10:00");
+
+        var errors = ValidationErrors(Request("09:59", "11:00"));
+
+        Assert.Equal([StartInPast], errors[StartTimeField]);
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public void StartExactlyNow_IsAccepted()
+    {
+        _clock.OfficeNow = At("10:00");
+
+        _validator.Validate(Request("10:00", "11:00"));
+    }
+
+    [Fact]
+    public void StartAfterNow_IsAccepted()
+    {
+        _clock.OfficeNow = At("10:00");
+
+        _validator.Validate(Request("10:01", "11:00"));
+    }
+
+    [Fact]
+    public void BookingOnAPastDay_IsRejected()
+    {
+        _clock.OfficeNow = Day.AddDays(1).AddHours(9);
+
+        var errors = ValidationErrors(Request("10:00", "11:00"));
+
+        Assert.Equal([StartInPast], errors[StartTimeField]);
+    }
+
+    // ---- Rule 3: working hours, same day ---------------------------------------------------
+
+    [Theory]
+    [InlineData("08:00", "09:00")] // starts exactly at opening
+    [InlineData("19:00", "20:00")] // ends exactly at closing
+    [InlineData("16:00", "20:00")]
+    public void WithinWorkingHours_IsAccepted(string start, string end)
+    {
+        _validator.Validate(Request(start, end));
+    }
+
+    [Fact]
+    public void StartBeforeOpening_IsRejectedOnStartTime()
+    {
+        var errors = ValidationErrors(Request("07:30", "08:30"));
+
+        Assert.Equal([OutsideWorkingHours], errors[StartTimeField]);
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public void EndAfterClosing_IsRejectedOnEndTime()
+    {
+        var errors = ValidationErrors(Request("18:00", "20:30"));
+
+        Assert.Equal([OutsideWorkingHours], errors[EndTimeField]);
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public void AcrossMidnight_ReportsSameDayError_NotAMisleadingWorkingHoursError()
+    {
+        var request = Request("09:00", "10:00") with { StartTime = At("23:00"), EndTime = Day.AddDays(1).AddHours(1) };
+
+        var errors = ValidationErrors(request);
+
+        Assert.Equal([NotSameDay], errors[EndTimeField]);
+        Assert.Single(errors);
+    }
+
+    // ---- Rule 4: at most 4 hours ------------------------------------------------------------
+
+    [Fact]
+    public void ExactlyFourHours_IsAccepted()
+    {
+        _validator.Validate(Request("09:00", "13:00"));
+    }
+
+    [Fact]
+    public void FourHoursAndOneMinute_IsRejected()
+    {
+        var errors = ValidationErrors(Request("09:00", "13:01"));
+
+        Assert.Equal([TooLong], errors[EndTimeField]);
+        Assert.Single(errors);
+    }
+
+    // ---- Several rules at once --------------------------------------------------------------
+
+    [Fact]
+    public void SeveralBrokenRules_AreAllReportedTogether()
+    {
+        // In the past, starts before opening, and 5 hours long; the title is also missing.
+        _clock.OfficeNow = Day.AddDays(1);
+
+        var errors = ValidationErrors(Request("07:00", "12:00") with { Title = null });
+
+        Assert.Equal([TitleRequired], errors[TitleField]);
+        Assert.Equal([StartInPast, OutsideWorkingHours], errors[StartTimeField]);
+        Assert.Equal([TooLong], errors[EndTimeField]);
+    }
+
+    [Fact]
+    public void MessagesBuiltFromRuleConstants_ReadCorrectly()
+    {
+        Assert.Equal("Bookings must be between 08:00 and 20:00.", OutsideWorkingHours);
+        Assert.Equal("Booking cannot be longer than 4 hours.", TooLong);
+        Assert.Equal("Title cannot be longer than 100 characters.", TitleTooLong);
+        Assert.Equal("Booked by cannot be longer than 254 characters.", BookedByTooLong);
+    }
+
+    [Fact]
+    public void ValidationFailure_ThrowsValidationException()
+    {
+        var exception = Assert.Throws<ValidationException>(() => _validator.Validate(new CreateBookingRequest()));
+
+        Assert.NotEmpty(exception.Errors);
+    }
+
+    // ---- Helpers ------------------------------------------------------------------------------
+
+    private static DateTime At(string time) => Day.Add(TimeSpan.Parse(time));
+
+    private static CreateBookingRequest Request(string start, string end) => new()
+    {
+        RoomId = 1,
+        Title = "Sprint planning",
+        BookedBy = "test.user@example.com",
+        StartTime = At(start),
+        EndTime = At(end),
+    };
+
+    private IDictionary<string, string[]> ValidationErrors(CreateBookingRequest request) =>
+        Assert.Throws<ValidationException>(() => _validator.Validate(request)).Errors;
+}

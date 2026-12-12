@@ -81,6 +81,8 @@ The office is in Cairo, and every booking rule ("not in the past", "08:00 to 20:
 ### Assumptions
 
 - **All times are Cairo office time.** See [Time handling](#time-handling).
+- **"Can't be made in the past" is read literally as `start >= now`**, with no grace period: a booking that starts one minute ago is rejected, even if it is still running. The alternative reading, "the booking must not have *ended* yet" (`end > now`, which allows booking the rest of a meeting already in progress), is a one-line change in `BookingValidator.CheckNotInPast`.
+- **Working hours are 08:00 to 20:00 every day**, weekends included; the spec doesn't mention weekends or holidays.
 - **Rooms are fixed.** Five rooms are seeded; there is no room management, as the assessment says.
 - **`CreatedAt` is set by the server** when a booking is created and is never accepted from the client.
 
@@ -88,7 +90,31 @@ The office is in Cairo, and every booking rule ("not in the past", "08:00 to 20:
 
 ### Booking rules
 
-*To be completed.*
+All times are Cairo office time. The rules that need no database are checked by `BookingValidator` (`Services/`); the limits live in `BookingRules` and the messages in `BookingErrors`.
+
+| # | Rule | Accepted | Rejected | Error (field: message) |
+|---|---|---|---|---|
+| – | All fields are required; `title` and `bookedBy` are trimmed, blank counts as missing; max 100 / 254 characters | | `"title": "   "` | `title`: "Title is required." |
+| 2 | End strictly after start | 10:00 → 10:01 | 10:00 → 10:00, 11:00 → 10:00 | `endTime`: "End time must be after start time." |
+| 2 | Not in the past: `start >= now` | start exactly now | start one minute before now | `startTime`: "Booking start time cannot be in the past." |
+| 3 | Same day | 09:00 → 10:00 | 23:00 → 01:00 next day | `endTime`: "Booking must start and end on the same day." |
+| 3 | Within 08:00 to 20:00 | 08:00 → 09:00, 19:00 → 20:00 | 07:30 → 08:30 (on `startTime`), 18:00 → 20:30 (on `endTime`) | "Bookings must be between 08:00 and 20:00." |
+| 4 | At most 4 hours | 09:00 → 13:00 | 09:00 → 13:01 | `endTime`: "Booking cannot be longer than 4 hours." |
+| 1 | No overlap with another booking in the same room; back-to-back allowed | | | *(Step 5)* |
+
+**Which checks run together.** Every *independent* error is reported in one 400, so the user can fix everything at once (e.g. a missing title, a start in the past and a 5-hour duration all come back together). A check that only makes sense when another one passes is skipped, so the user never gets a misleading second error:
+
+- The 4-hour check runs only when end is after start (a negative duration is not "too long").
+- The working-hours check runs only when start and end are on the same day (23:00 → 01:00 is a same-day problem; reporting "outside 08:00 to 20:00" too would be noise).
+- Time checks need both times; a missing end time still lets the "in the past" check run on the start time.
+
+| Decision | Alternatives considered | Why chosen | Tradeoff |
+|---|---|---|---|
+| Collect all independent errors into one 400 | Stop at the first error | The user fixes the form in one go, not by trial and error. | Dependent checks have to be skipped explicitly (above). |
+| Error keys are the request's JSON field names (`startTime`, `endTime`) | One flat list of messages | The frontend can show each message under its field. | A rule involving two fields has to pick one key: duration and same-day errors go on `endTime`; a working-hours error goes on the field that is outside the hours. |
+| The validator returns a `ValidatedBooking` with non-nullable, trimmed values | Pass the nullable request on to the service | After validation the service works with values that are guaranteed present; no `!` sprinkled through the booking logic. | One more small record. |
+| Any minute is accepted; no 15/30-minute slot grid on the server | Enforce a slot grid | The spec doesn't ask for one. A grid in the time picker is a UI convenience. | A client can book odd times like 09:07 to 09:53. |
+| `bookedBy` accepts a name or an email, with no format check | Validate as email | The spec says "name or email". | No guarantee the value can be used to contact someone. |
 
 ### Error contract
 
@@ -163,6 +189,8 @@ Errors from reading the request (before any booking rule runs) use the same shap
 ### What I would improve with more time
 
 - Switch from `EnsureCreated` to EF Core migrations.
+- A short grace period for the past rule (e.g. allow a start up to 5 minutes ago), so a user who takes a while to fill in the form isn't rejected.
+- Weekend and public holiday rules, and working hours per room, read from configuration.
 - A `GET /api/time` endpoint returning the office's current time and zone, so the frontend can show a Cairo clock and warn users whose browser is in a different zone.
 
 *More to be added as the backend is built.*
