@@ -44,7 +44,7 @@ backend/
 │   ├── Models/           EF Core entities (never returned by the API)
 │   ├── Dtos/             Request and response contracts
 │   ├── Exceptions/       Domain exceptions mapped to HTTP status codes
-│   └── Infrastructure/   Cross-cutting pieces (clock, JSON converters, error handler, locking)
+│   └── Infrastructure/   Cross-cutting pieces (Time/: office clock and JSON converter; error handler, locking)
 └── tests/RoomBooking.Tests/   xUnit tests
 ```
 
@@ -64,8 +64,23 @@ backend/
 | One composite index on `(RoomId, StartTime, EndTime)` | No index, or separate indexes | Covers both queries the API runs: the overlap check and the per-room, per-day schedule. | None at this size. |
 | Field length limits defined once as constants on the entities (`Room.NameMaxLength`, `Booking.TitleMaxLength`, `Booking.BookedByMaxLength`) | Duplicating the numbers in the validator | The database configuration and the request validator share one source. | SQLite does not enforce `TEXT` lengths, so the limits are enforced by the validator, not the database. |
 
+### Time handling
+
+The office is in Cairo, and every booking rule ("not in the past", "08:00 to 20:00", "same day") is about the office's local clock. So the backend works in **office wall-clock time** everywhere.
+
+| Decision | Alternatives considered | Why chosen | Tradeoff |
+|---|---|---|---|
+| All booking times are office wall-clock time in `Africa/Cairo` (IANA id from configuration, `Office:TimeZoneId`), as `DateTime` with `Kind = Unspecified` | Store and compare in UTC, converting at the edges | The rules are phrased in local time; working in local time keeps them direct and readable (`start.TimeOfDay >= 08:00`). Storage reasoning is in the data-layer rows above. | Times carry no offset, so their meaning depends on the configured zone. |
+| Business code never calls `DateTime.Now`/`UtcNow`; it asks `IClock.OfficeNow` | Call `DateTime.Now` directly | Tests can freeze "now" (`FakeClock`), and the server machine's own zone never leaks in: `OfficeClock` reads only the UTC instant from .NET's `TimeProvider` and converts it to Cairo. | One extra abstraction. |
+| Offset-less input is taken as Cairo time; input with `Z` or an offset is **converted** to Cairo time | Reject offsets; or rely on default binding | Friendly to both kinds of client: an Angular `datetime-local` value (`2026-12-14T10:00`) is used as-is, and a client sending `2026-12-14T08:00:00Z` still lands on the correct office time (10:00). A custom `JsonConverter<DateTime>` is needed because default `DateTimeOffset` binding assumes the **server's** zone when no offset is sent, and default `DateTime` binding converts offsets to the server's local time. | Clients must know that offset-less values mean office time (documented here and in Swagger). |
+| Responses always return times without an offset (`2026-12-14T10:00:00`) | Return with `+02:00` | Matches what the client sent and what the schedule shows; no conversion needed in the browser. | A client in another zone must know the values are office time. |
+| Only strict ISO 8601 is accepted (`2026-12-14T10:00`, seconds optional) | Culture-dependent parsing | No ambiguity between `12/11` and `11/12`. | Other formats return an error. |
+
+**Frontend responsibility:** the browser's clock and zone can differ from the office's. The UI should present and send times as office time, and should not compute "is this in the past" from the browser clock alone; the server's check is the one that counts.
+
 ### Assumptions
 
+- **All times are Cairo office time.** See [Time handling](#time-handling).
 - **Rooms are fixed.** Five rooms are seeded; there is no room management, as the assessment says.
 - **`CreatedAt` is set by the server** when a booking is created and is never accepted from the client.
 
@@ -83,12 +98,15 @@ backend/
 
 - The schema is created with `EnsureCreated`, so a model change needs the `roombooking.db` file deleted (no migrations).
 - SQLite file database: one writer at a time, single machine.
+- **Daylight saving time edge cases.** Egypt observes DST again since 2023 (late April to late October, UTC+3; tests cover both UTC+2 and UTC+3). Office hours 08:00 to 20:00 are far from the midnight transitions, so normal bookings are unaffected. But an input with `Z` or an offset that falls in the skipped or repeated hour is converted using the time zone rules of the machine, and the `4 hours` limit is measured in wall-clock time, not elapsed time.
+- **Time zone data comes from the operating system.** Windows and most Linux images have `Africa/Cairo`; a minimal container image would need `tzdata` installed. A missing or unknown zone stops the API at startup with a clear message, never silently falling back to the server zone.
 
 *More to be added as the backend is built.*
 
 ### What I would improve with more time
 
 - Switch from `EnsureCreated` to EF Core migrations.
+- A `GET /api/time` endpoint returning the office's current time and zone, so the frontend can show a Cairo clock and warn users whose browser is in a different zone.
 
 *More to be added as the backend is built.*
 

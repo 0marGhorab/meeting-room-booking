@@ -1,12 +1,18 @@
 using Microsoft.EntityFrameworkCore;
 using RoomBooking.Api.Data;
+using RoomBooking.Api.Infrastructure.Time;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var officeTimeZone = OfficeTime.FindTimeZone(builder.Configuration["Office:TimeZoneId"]);
+builder.Services.AddSingleton<IClock>(new OfficeClock(TimeProvider.System, officeTimeZone));
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("RoomBooking")));
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+        options.JsonSerializerOptions.Converters.Add(new OfficeDateTimeJsonConverter(officeTimeZone)));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
