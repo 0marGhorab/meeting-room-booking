@@ -1,0 +1,22 @@
+<h1>Meeting rooms</h1>
+<p class="hint">Choose a room to see its bookings and book it.</p>
+
+@let s = state();
+@if (s.status === 'loading') {
+  <p class="status" aria-live="polite">Loading rooms…</p>
+} @else if (s.status === 'error') {
+  <app-error-panel [message]="s.error.message" (retry)="load()" />
+} @else if (s.data.length === 0) {
+  <p class="status">No rooms are available.</p>
+} @else {
+  <ul class="room-list">
+    @for (room of s.data; track room.id) {
+      <li>
+        <a class="room-card" [routerLink]="['/rooms', room.id]">
+          <span class="room-name">{{ room.name }}</span>
+          <span class="room-meta">{{ room.capacity }} people · Floor {{ room.floor }}</span>
+        </a>
+      </li>
+    }
+  </ul>
+}

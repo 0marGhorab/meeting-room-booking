@@ -1,0 +1,38 @@
+.hint,
+.status {
+  color: var(--color-muted);
+}
+
+.room-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.room-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  text-decoration: none;
+}
+
+.room-card:hover,
+.room-card:focus-visible {
+  border-color: var(--color-primary);
+}
+
+.room-name {
+  font-weight: 600;
+}
+
+.room-meta {
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
