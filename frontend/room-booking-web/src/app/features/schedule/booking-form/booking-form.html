@@ -1,0 +1,72 @@
+<app-zone-warning />
+
+<form [formGroup]="form" (ngSubmit)="submit()" class="booking-form">
+  <div class="field">
+    <label for="booking-title">Title</label>
+    <input id="booking-title" formControlName="title" autocomplete="off"
+           [attr.aria-invalid]="showErrors('title')" aria-describedby="booking-title-errors" />
+    <ul id="booking-title-errors" class="field-errors">
+      @if (showErrors('title')) {
+        @for (message of errorsFor('title'); track message) {
+          <li>{{ message }}</li>
+        }
+      }
+    </ul>
+  </div>
+
+  <div class="field">
+    <label for="booking-by">Booked by</label>
+    <input id="booking-by" formControlName="bookedBy" autocomplete="name"
+           [attr.aria-invalid]="showErrors('bookedBy')" aria-describedby="booking-by-errors" />
+    <ul id="booking-by-errors" class="field-errors">
+      @if (showErrors('bookedBy')) {
+        @for (message of errorsFor('bookedBy'); track message) {
+          <li>{{ message }}</li>
+        }
+      }
+    </ul>
+  </div>
+
+  <div class="field">
+    <label for="booking-start">Start (Cairo time)</label>
+    <input id="booking-start" type="time" formControlName="startTime" [min]="opening" [max]="closing" [step]="step"
+           [attr.aria-invalid]="showErrors('startTime')" aria-describedby="booking-start-errors" />
+    <ul id="booking-start-errors" class="field-errors">
+      @if (showErrors('startTime')) {
+        @for (message of errorsFor('startTime'); track message) {
+          <li>{{ message }}</li>
+        }
+      }
+    </ul>
+  </div>
+
+  <div class="field">
+    <label for="booking-end">End (Cairo time)</label>
+    <input id="booking-end" type="time" formControlName="endTime" [min]="opening" [max]="closing" [step]="step"
+           [attr.aria-invalid]="showErrors('endTime')" aria-describedby="booking-end-errors" />
+    <ul id="booking-end-errors" class="field-errors">
+      @if (showErrors('endTime')) {
+        @for (message of errorsFor('endTime'); track message) {
+          <li>{{ message }}</li>
+        }
+      }
+    </ul>
+  </div>
+
+  <p class="hint">Bookings are between {{ opening }} and {{ closing }}, at most 4 hours.</p>
+
+  <div aria-live="assertive">
+    @if (banner(); as error) {
+      <p class="banner banner-error" role="alert">{{ error.message }}</p>
+    }
+  </div>
+  <div aria-live="polite">
+    @if (success(); as message) {
+      <p class="banner banner-success">{{ message }}</p>
+    }
+  </div>
+
+  <button type="submit" class="submit" [disabled]="form.invalid || submitting()">
+    {{ submitting() ? 'Booking…' : 'Book room' }}
+  </button>
+</form>

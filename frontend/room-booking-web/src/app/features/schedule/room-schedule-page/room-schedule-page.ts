@@ -8,6 +8,7 @@ import { Room } from '../../../core/models/room';
 import { RoomService } from '../../../core/services/room.service';
 import { toApiError } from '../../../core/utils/api-error';
 import { getCairoToday } from '../../../core/utils/office-time';
+import { BookingForm } from '../booking-form/booking-form';
 import { BookingList } from '../booking-list/booking-list';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -15,7 +16,7 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 /** `/rooms/:id?date=yyyy-MM-dd`: one room's bookings for a day, and the booking form. */
 @Component({
   selector: 'app-room-schedule-page',
-  imports: [RouterLink, BookingList],
+  imports: [RouterLink, BookingList, BookingForm],
   templateUrl: './room-schedule-page.html',
   styleUrl: './room-schedule-page.css',
 })

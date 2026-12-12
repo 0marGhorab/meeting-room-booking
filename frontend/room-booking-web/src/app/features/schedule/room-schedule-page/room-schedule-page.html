@@ -13,3 +13,10 @@
 
   <app-booking-list [state]="bookings()" (retry)="reload()" />
 </section>
+
+@if (!roomNotFound()) {
+  <section class="booking-section" aria-labelledby="booking-heading">
+    <h2 id="booking-heading">Book this room on {{ selectedDate() }}</h2>
+    <app-booking-form [roomId]="roomId()" [date]="selectedDate()" (created)="reload()" (refreshNeeded)="reload()" />
+  </section>
+}
