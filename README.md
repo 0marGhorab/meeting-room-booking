@@ -5,7 +5,9 @@ A small web application that lets employees see the office meeting rooms, check 
 | Part | Stack | Folder |
 |---|---|---|
 | Backend | ASP.NET Core Web API (.NET 8), EF Core, SQLite | [`backend/`](backend/) |
-| Frontend | Angular | `frontend/` *(not started yet)* |
+| Frontend | Angular 21 (standalone components, signals), plain CSS | [`frontend/room-booking-web/`](frontend/room-booking-web/) |
+
+**Quick start:** start the backend first (see [Backend: how to run](#how-to-run)), then the frontend (see [Frontend: how to run](#how-to-run-1)), and open `http://localhost:4200`.
 
 ---
 
@@ -317,4 +319,50 @@ Errors from reading the request (before any booking rule runs) use the same shap
 
 ## Frontend
 
-*Not started yet.*
+### How to run
+
+**Prerequisites:** [Node.js](https://nodejs.org/) 20.19+, 22.12+ or 24+ (npm comes with it). The backend must be running on `http://localhost:5080`.
+
+```bash
+cd frontend/room-booking-web
+npm install
+npm start
+```
+
+Open `http://localhost:4200`.
+
+**Run the tests** (Vitest, headless, no browser needed):
+
+```bash
+cd frontend/room-booking-web
+npm test -- --watch=false
+```
+
+### Project structure
+
+```
+frontend/room-booking-web/src/
+├── environments/              apiBaseUrl per build (development / production)
+└── app/
+    ├── core/                  No UI: config, models, API services, utils (errors, Cairo time)
+    ├── features/
+    │   ├── rooms/             room-list: the rooms page
+    │   └── schedule/          room-schedule-page, booking-list, booking-form
+    └── shared/                Small reusable components (office clock, time zone warning)
+```
+
+Routes: `/` redirects to `/rooms`; `/rooms` lists the rooms; `/rooms/:id?date=yyyy-MM-dd` shows a room's schedule for a day with the booking form on the same page.
+
+### Decisions and tradeoffs
+
+| Decision | Alternatives considered | Why chosen | Tradeoff |
+|---|---|---|---|
+| Angular 21 (LTS) | Angular 22 (latest) | Angular 22 needs Node 22.22+; 21 runs on Node 20.19+, 22.12+ and 24+, so it works on more reviewers' machines as they are. It has everything used here: standalone components, signals, `@if`/`@for`, zoneless change detection. | Not the very latest major. |
+| Vitest with jsdom (Angular 21's default) | Karma + headless Chrome | The default for new Angular projects; no browser needed to run the tests, so it works on any machine and in CI. | Not a real browser: layout and real browser APIs are not exercised (end-to-end tests would cover that). |
+| Route params bound to component inputs (`withComponentInputBinding`) | Reading `ActivatedRoute` in each component | `:id` and `?date=` arrive as signal inputs; less code, easy to test by setting inputs. | Relies on the router feature being enabled in `app.config.ts`. |
+
+### Assumptions
+
+### Known limitations
+
+### What I would improve with more time
