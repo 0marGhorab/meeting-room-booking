@@ -37,7 +37,7 @@ public class StartupAndCorsTests : IDisposable
         var swagger = await _client.GetFromJsonAsync<JsonElement>("/swagger/v1/swagger.json");
 
         var paths = swagger.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToArray();
-        Assert.Equal(["/api/bookings/{id}", "/api/bookings", "/api/rooms", "/api/rooms/{id}/bookings"], paths);
+        Assert.Equal(["/api/bookings/{id}", "/api/bookings", "/api/rooms", "/api/rooms/{id}/bookings", "/api/rooms/available"], paths);
         Assert.Equal("Room Booking API", swagger.GetProperty("info").GetProperty("title").GetString());
     }
 

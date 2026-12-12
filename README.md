@@ -52,6 +52,7 @@ The tests use no external services: unit tests run on SQLite in memory, and HTTP
 |---|---|---|---|
 | `GET /api/rooms` | List all rooms | 200 `RoomResponse[]` | |
 | `GET /api/rooms/{id}/bookings?date=yyyy-MM-dd` | A room's bookings on one office day, ordered by start time | 200 `BookingResponse[]` (empty if none) | 400 missing or malformed `date`; 404 unknown room |
+| `GET /api/rooms/available?date=yyyy-MM-dd&startTime=HH:mm&endTime=HH:mm&attendees=n` | **Room suggestion** *(the optional "find free rooms" extra)*: rooms free for the whole slot with at least `attendees` seats, **best fit first** (smallest capacity, then id) | 200 `RoomResponse[]` (empty if nothing fits) | 400 missing or malformed parameter, `attendees` outside 1–1000, or a slot that breaks a booking time rule (keys `startTime` / `endTime`, same messages as `POST /api/bookings`) |
 | `POST /api/bookings` | Book a room | **201** `BookingResponse` + `Location: /api/bookings/{id}` | 400 invalid input or broken rule; 404 unknown room; 409 overlap |
 | `GET /api/bookings/{id}` | Get one booking *(not in the spec, see below)* | 200 `BookingResponse` | 404 unknown booking |
 | `DELETE /api/bookings/{id}` | Cancel a booking | **204** | 404 unknown booking |
@@ -110,6 +111,7 @@ backend/
 | Booking times stored as `DateTime` holding office wall-clock time (`Africa/Cairo`, `DateTimeKind.Unspecified`) | `DateTimeOffset`, or `DateTime` in UTC | The booking rules ("08:00 to 20:00", "same day") are about the office's local day, so storing local wall-clock time makes the rules and the "bookings on a day" query direct comparisons. EF Core's SQLite provider cannot translate comparisons or ordering on `DateTimeOffset`, while `DateTime` is stored as sortable ISO-8601 text and compares correctly in SQL. | Times are only meaningful together with the office time zone; a multi-office version would need a zone per room or UTC storage. |
 | `ON DELETE RESTRICT` from `Booking.RoomId` to `Room` | Cascade delete | Deleting a room should never silently erase its bookings. | Removing a room requires dealing with its bookings first. |
 | One composite index on `(RoomId, StartTime, EndTime)` | No index, or separate indexes | Covers both queries the API runs: the overlap check and the per-room, per-day schedule. | None at this size. |
+| Room suggestion ranks free rooms by **best fit** (smallest room that holds the group) and returns all of them, not only the best | Returning only one room; ranking by floor or name | Keeps big rooms free for big groups; the client shows the best one and can list the alternatives. Date and times are separate query params (`date`, `startTime`, `endTime`) so nothing is parsed as a zone-dependent `DateTime` from a query string. The slot is checked with the same validator rules (`BookingValidator.ValidateSlot`) and the same overlap query (`BookingQueries.Overlapping`) as creating a booking, so a suggested room can really be booked. | A suggestion is a snapshot: someone may book the room first, and then `POST` returns 409. |
 | Field length limits defined once as constants on the entities (`Room.NameMaxLength`, `Booking.TitleMaxLength`, `Booking.BookedByMaxLength`) | Duplicating the numbers in the validator | The database configuration and the request validator share one source. | SQLite does not enforce `TEXT` lengths, so the limits are enforced by the validator, not the database. |
 
 ### Time handling
@@ -310,7 +312,7 @@ Errors from reading the request (before any booking rule runs) use the same shap
 
 ### How I would extend this
 
-- **Find free rooms** (the optional extra): `GET /api/rooms/available?start=…&end=…&minCapacity=…`. It reuses the validator for the time rules and the same overlap condition, negated: rooms with `Capacity >= minCapacity` and **no** booking where `StartTime < end && EndTime > start`. One SQL query, no lock needed because it only reads.
+- **Smarter suggestions:** today `GET /api/rooms/available` ranks by best fit only. It could also offer the nearest free slot when nothing fits the requested time, or prefer a floor.
 - **Recurring bookings** (every Monday 10:00): validate and check overlap for every occurrence inside one lock, and create all or none.
 - **Several offices**: move the time zone and working hours from configuration onto an `Office` entity that rooms belong to; the validator would take them from the room instead of `BookingRules`.
 - **Scale out**: replace `RoomLockProvider` (it's behind `IRoomLockProvider`) with a database constraint or a distributed lock; nothing else in the booking flow changes.

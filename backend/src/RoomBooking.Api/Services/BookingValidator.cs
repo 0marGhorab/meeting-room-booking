@@ -25,15 +25,7 @@ public sealed class BookingValidator(IClock clock)
         CheckRequired(request, title, bookedBy, errors);
         CheckLengths(title, bookedBy, errors);
 
-        if (request.StartTime is { } start)
-        {
-            CheckNotInPast(start, errors);
-        }
-
-        if (request.StartTime is { } startTime && request.EndTime is { } endTime)
-        {
-            CheckTimeRange(startTime, endTime, errors);
-        }
+        CheckTimes(request.StartTime, request.EndTime, errors);
 
         if (errors.Any)
         {
@@ -41,6 +33,35 @@ public sealed class BookingValidator(IClock clock)
         }
 
         return new ValidatedBooking(request.RoomId!.Value, title!, bookedBy!, request.StartTime!.Value, request.EndTime!.Value);
+    }
+
+    /// <summary>
+    /// Checks only the time rules (not in the past, end after start, same day, at most 4 hours, working
+    /// hours) for a slot that is not a booking yet, e.g. when searching for a free room.
+    /// </summary>
+    /// <exception cref="ValidationException">One or more rules are broken; errors are keyed startTime / endTime.</exception>
+    public void ValidateSlot(DateTime start, DateTime end)
+    {
+        var errors = new ValidationErrors();
+        CheckTimes(start, end, errors);
+
+        if (errors.Any)
+        {
+            throw new ValidationException(errors.ToDictionary());
+        }
+    }
+
+    private void CheckTimes(DateTime? start, DateTime? end, ValidationErrors errors)
+    {
+        if (start is { } startTime)
+        {
+            CheckNotInPast(startTime, errors);
+
+            if (end is { } endTime)
+            {
+                CheckTimeRange(startTime, endTime, errors);
+            }
+        }
     }
 
     private static void CheckRequired(CreateBookingRequest request, string? title, string? bookedBy, ValidationErrors errors)

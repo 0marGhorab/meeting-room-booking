@@ -85,6 +85,75 @@ public class RoomsEndpointsTests : IDisposable
         Assert.Equal("Room 99 was not found.", problem.GetProperty("detail").GetString());
     }
 
+    // ---- GET /api/rooms/available ----------------------------------------------------------------
+
+    [Fact]
+    public async Task GetAvailable_Returns200_FreeRoomsThatFit_BestFitFirst()
+    {
+        await CreateBookingAsync(roomId: 4, "2026-12-14T09:00", "2026-12-14T10:00");
+
+        var rooms = await _client.GetFromJsonAsync<List<RoomResponse>>(
+            "/api/rooms/available?date=2026-12-14&startTime=09:30&endTime=10:30&attendees=5");
+
+        Assert.NotNull(rooms);
+        Assert.Equal([1, 2, 5], rooms.Select(r => r.Id));
+        Assert.Equal(new RoomResponse(1, "Nile", 8, 1), rooms[0]);
+    }
+
+    [Fact]
+    public async Task GetAvailable_NothingFits_Returns200WithEmptyList()
+    {
+        var rooms = await _client.GetFromJsonAsync<List<RoomResponse>>(
+            "/api/rooms/available?date=2026-12-14&startTime=09:00&endTime=10:00&attendees=50");
+
+        Assert.NotNull(rooms);
+        Assert.Empty(rooms);
+    }
+
+    [Fact]
+    public async Task GetAvailable_WithoutParameters_Returns400_ForEachOne()
+    {
+        var response = await _client.GetAsync("/api/rooms/available");
+
+        var errors = await ReadValidationErrorsAsync(response);
+        Assert.Equal(["date", "startTime", "endTime", "attendees"], errors.Keys.Order(new OrderOf("date", "startTime", "endTime", "attendees")));
+        Assert.Equal(["Number of attendees must be between 1 and 1000."], errors["attendees"]);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1001")]
+    public async Task GetAvailable_AttendeesOutOfRange_Returns400(string attendees)
+    {
+        var response = await _client.GetAsync($"/api/rooms/available?date=2026-12-14&startTime=09:00&endTime=10:00&attendees={attendees}");
+
+        var errors = await ReadValidationErrorsAsync(response);
+        Assert.Equal(["Number of attendees must be between 1 and 1000."], errors["attendees"]);
+    }
+
+    [Fact]
+    public async Task GetAvailable_MalformedTime_Returns400()
+    {
+        var response = await _client.GetAsync("/api/rooms/available?date=2026-12-14&startTime=25:00&endTime=10:00&attendees=2");
+
+        var errors = await ReadValidationErrorsAsync(response);
+        Assert.Contains("'25:00' is not valid", Assert.Single(errors["startTime"]));
+    }
+
+    [Fact]
+    public async Task GetAvailable_SlotBreakingTheRules_Returns400_WithTheBookingMessages()
+    {
+        var response = await _client.GetAsync("/api/rooms/available?date=2026-12-14&startTime=19:00&endTime=21:00&attendees=2");
+
+        var errors = await ReadValidationErrorsAsync(response);
+        Assert.Equal(["Bookings must be between 08:00 and 20:00."], errors["endTime"]);
+    }
+
+    private sealed class OrderOf(params string[] order) : IComparer<string>
+    {
+        public int Compare(string? x, string? y) => Array.IndexOf(order, x).CompareTo(Array.IndexOf(order, y));
+    }
+
     private async Task CreateBookingAsync(int roomId, string start, string end)
     {
         var response = await _client.PostAsJsonAsync("/api/bookings",
