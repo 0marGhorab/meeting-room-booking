@@ -55,6 +55,8 @@ builder.Services.AddSwaggerGen(options =>
 var app = builder.Build();
 
 app.UseExceptionHandler();
+// Gives empty error responses (415, 404 for an unknown URL, 405) the same ProblemDetails body as every other error.
+app.UseStatusCodePages();
 app.UseCors(FrontendCors.PolicyName);
 
 if (app.Environment.IsDevelopment())

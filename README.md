@@ -35,6 +35,15 @@ dotnet test
 
 The tests use no external services: unit tests run on SQLite in memory, and HTTP tests start the real API in memory (`WebApplicationFactory`) with a throwaway SQLite file and a fixed clock.
 
+| Test folder | What it covers |
+|---|---|
+| `Services/BookingValidatorTests` | Every time rule at its boundaries (start exactly now, 08:00, 20:00, exactly 4 h, 4 h 01), combined errors, and the dependent checks that must be skipped |
+| `Services/BookingServiceTests` | Every overlap case, other room/day allowed, order of checks, lock released after a conflict, a database failure or a cancellation, and **10 simultaneous requests for one slot producing exactly one booking** |
+| `Services/BookingServiceQueryAndCancelTests`, `RoomServiceTests` | Schedule for one room and day (ordered, neighbouring days excluded), get by id, cancel and re-book |
+| `Infrastructure/` | Cairo time conversion (winter and summer offsets, independent of the machine's zone), the JSON date converter, error mapping, the per-room locks |
+| `Data/` | Seed data, foreign key enforcement, delete restriction |
+| `Controllers/` | Over HTTP: every endpoint and status code, every rule's message under its field, error body shape and content type, CORS (including on error responses), Swagger, concurrent HTTP bookings (one 201, the rest 409) |
+
 ### Endpoints
 
 | Method and path | Purpose | Success | Errors |
@@ -89,7 +98,7 @@ backend/
 
 | Decision | Alternatives considered | Why chosen | Tradeoff |
 |---|---|---|---|
-| Single API project organised by folders, plus one test project | Layered solution (Api / Application / Domain / Infrastructure projects), Clean Architecture | The domain is small (two entities, four endpoints). Folders give the same separation of concerns (thin controllers, services, data access) without the ceremony of extra projects and cross-project wiring. Easier for a reviewer to navigate. | Layer boundaries are enforced by convention, not by project references, so nothing stops a controller from using the `DbContext` directly. If the domain grew, I would split into projects. |
+| Single API project organised by folders, plus one test project | Layered solution (Api / Application / Domain / Infrastructure projects), Clean Architecture | The domain is small (two entities, five endpoints). Folders give the same separation of concerns (thin controllers, services, data access) without the ceremony of extra projects and cross-project wiring. Easier for a reviewer to navigate. | Layer boundaries are enforced by convention, not by project references, so nothing stops a controller from using the `DbContext` directly. If the domain grew, I would split into projects. |
 | Plain xUnit `Assert` | FluentAssertions | No extra dependency; FluentAssertions v8+ is under a commercial licence. | Slightly less readable assertion messages. |
 | Backend and frontend in sibling folders (`backend/`, `frontend/`) of one repository | Separate repositories, or the .NET solution at the repo root | The assessment asks for both projects in one repository; sibling folders keep each toolchain self-contained. | One extra `cd` in the run instructions. |
 | HTTP only on a fixed port (5080) in the launch profile | Default template HTTPS profile with redirection | Runs on a clean machine without trusting a dev certificate; fixed port so the Angular app knows where to call. | Not suitable for production as-is; HTTPS would be terminated by a reverse proxy there. |
@@ -141,8 +150,6 @@ No singleton depends on a scoped service; ASP.NET Core checks this at startup in
 - **Cancelling deletes the booking** (hard delete). There is no history of cancelled bookings.
 - **Rooms are fixed.** Five rooms are seeded; there is no room management, as the assessment says.
 - **`CreatedAt` is set by the server** when a booking is created and is never accepted from the client.
-
-*More to be added as the backend is built.*
 
 ### Booking rules
 
@@ -210,7 +217,10 @@ Every error response is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `P
 | **400** Bad Request | Invalid input: a missing field, a broken booking rule, malformed JSON, a value of the wrong type, an invalid date | `ValidationProblemDetails`: `errors` maps each field to **all** of its messages |
 | **404** Not Found | Unknown room or booking | `ProblemDetails` with a `detail` message |
 | **409** Conflict | The slot overlaps an existing booking in the same room | `ProblemDetails` with a `detail` message |
+| **415** Unsupported Media Type | `POST` body that is not `application/json` | `ProblemDetails` |
 | **500** Internal Server Error | Anything unexpected (logged on the server) | Generic `ProblemDetails`; no exception message, type or stack trace |
+
+Responses the framework would otherwise send with an empty body (a 404 for a URL that matches no route, a 415, a 405) also get a `ProblemDetails` body, so the frontend only ever has to handle one shape. If the client disconnects mid-request, the cancellation is logged at Information level with status 499 rather than as a server error.
 
 **400: validation**
 
@@ -264,6 +274,8 @@ Errors from reading the request (before any booking rule runs) use the same shap
 | `date` declared as `DateOnly?` with `[Required]` | `[BindRequired] DateOnly` | With `[BindRequired]`, a malformed date is reported twice ("is not valid" **and** "is required"); `[Required]` validation runs only when binding succeeded, so the user gets exactly one message. | The controller has to use `date!.Value`, after the framework has already rejected a missing date. |
 | Cancel is one atomic `DELETE ... WHERE Id = @id` (`ExecuteDeleteAsync`), without the room lock | Load the entity, then remove it, under the lock | Removing a booking can only free a slot, so it can never cause a double booking; a create running at the same moment sees either state, both correct. One SQL statement, no read first. | None. |
 | CORS: one named policy whose allowed origins come from configuration (`Cors:AllowedOrigins`), limited to `GET`, `POST`, `DELETE` and the `Content-Type` header, exposing `Location` | `AllowAnyOrigin()` / `AllowAnyMethod()` / `AllowAnyHeader()` | Any website could otherwise call the API from a user's browser. Configuration means each environment (local, Docker, production) lists its own frontend without a code change. Exposing `Location` lets the frontend read the URL of a new booking. | Each new frontend URL must be added to configuration. |
+| `UseStatusCodePages()` together with `AddProblemDetails()` | Leave framework errors with empty bodies | Found by the end-to-end tests: a 415 and a 404 for an unknown URL had **no body**, so the frontend would have had two error shapes to handle. | None. |
+| A client disconnect (`OperationCanceledException` with `RequestAborted` set) is logged at Information, status 499 | Treat it like any other exception | It is not a server fault; logging it as an error would hide real errors in noise. A cancellation the client did *not* cause (e.g. an internal timeout) is still a 500. | None. |
 | Error responses carry CORS headers too (covered by a test) | | The browser hides the body of a cross-origin response without them, so the frontend could not show "This room is already booked" from a 409. | None. |
 | Swagger descriptions come from the code's `///` comments (`GenerateDocumentationFile`) | Separate API documentation | One source of truth; every endpoint shows its purpose and all its status codes. | Compiler warning 1591 (missing comments) is turned off so not every member needs a comment. |
 | Entities are never returned; responses go through `RoomResponse` / `BookingResponse` and one `DtoMappings` class | Return entities, or use AutoMapper | No accidental exposure of new entity fields; explicit mapping of two small types needs no library. | A few lines of hand-written mapping. |
@@ -276,8 +288,9 @@ Errors from reading the request (before any booking rule runs) use the same shap
 - **The lock dictionary never shrinks.** One small semaphore per room is kept for the life of the process. That's fine for a fixed set of five rooms; with thousands of dynamic rooms, entries would need to be evicted.
 - **Daylight saving time edge cases.** Egypt observes DST again since 2023 (late April to late October, UTC+3; tests cover both UTC+2 and UTC+3). Office hours 08:00 to 20:00 are far from the midnight transitions, so normal bookings are unaffected. But an input with `Z` or an offset that falls in the skipped or repeated hour is converted using the time zone rules of the machine, and the `4 hours` limit is measured in wall-clock time, not elapsed time.
 - **Time zone data comes from the operating system.** Windows and most Linux images have `Africa/Cairo`; a minimal container image would need `tzdata` installed. A missing or unknown zone stops the API at startup with a clear message, never silently falling back to the server zone.
-
-*More to be added as the backend is built.*
+- **Swagger shows every `CreateBookingRequest` field as optional**, because the properties are nullable on purpose (see [Error handling decisions](#error-handling-decisions)); the validator enforces them. A small Swagger schema filter could mark them required in the documentation.
+- A malformed `date` query value gets ASP.NET Core's standard message ("The value 'tomorrow' is not valid."), without the `yyyy-MM-dd` hint that a missing date gets.
+- No logging beyond ASP.NET Core's defaults and unexpected exceptions; no metrics or health endpoint.
 
 ### What I would improve with more time
 
@@ -289,8 +302,16 @@ Errors from reading the request (before any booking rule runs) use the same shap
 - A short grace period for the past rule (e.g. allow a start up to 5 minutes ago), so a user who takes a while to fill in the form isn't rejected.
 - Weekend and public holiday rules, and working hours per room, read from configuration.
 - A `GET /api/time` endpoint returning the office's current time and zone, so the frontend can show a Cairo clock and warn users whose browser is in a different zone.
+- Observability: structured logging of each booking created and cancelled, a `/health` endpoint, request metrics.
+- Pagination or a date range on the schedule endpoint if rooms ever have many bookings per day (today a day holds at most 12 hours of bookings).
+- Run in Docker (API and frontend together with `docker-compose`).
 
-*More to be added as the backend is built.*
+### How I would extend this
+
+- **Find free rooms** (the optional extra): `GET /api/rooms/available?start=…&end=…&minCapacity=…`. It reuses the validator for the time rules and the same overlap condition, negated: rooms with `Capacity >= minCapacity` and **no** booking where `StartTime < end && EndTime > start`. One SQL query, no lock needed because it only reads.
+- **Recurring bookings** (every Monday 10:00): validate and check overlap for every occurrence inside one lock, and create all or none.
+- **Several offices**: move the time zone and working hours from configuration onto an `Office` entity that rooms belong to; the validator would take them from the room instead of `BookingRules`.
+- **Scale out**: replace `RoomLockProvider` (it's behind `IRoomLockProvider`) with a database constraint or a distributed lock; nothing else in the booking flow changes.
 
 ---
 

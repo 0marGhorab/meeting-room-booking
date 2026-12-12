@@ -98,6 +98,32 @@ public class GlobalExceptionHandlerTests
         Assert.True(body.TryGetProperty("traceId", out _));
     }
 
+    [Fact]
+    public async Task ClientDisconnect_IsNotAServerError_AndNotLoggedAsError()
+    {
+        var services = new ServiceCollection().AddLogging().AddProblemDetails().BuildServiceProvider();
+        using var aborted = new CancellationTokenSource();
+        await aborted.CancelAsync();
+        var httpContext = new DefaultHttpContext { RequestServices = services, RequestAborted = aborted.Token };
+        var handler = new GlobalExceptionHandler(services.GetRequiredService<IProblemDetailsService>(), _logger);
+
+        var handled = await handler.TryHandleAsync(httpContext, new OperationCanceledException(aborted.Token), CancellationToken.None);
+
+        Assert.True(handled);
+        Assert.Equal(GlobalExceptionHandler.ClientClosedRequestStatus, httpContext.Response.StatusCode);
+        var entry = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Information, entry.Level);
+    }
+
+    [Fact]
+    public async Task CancellationWithoutClientDisconnect_IsStillAServerError()
+    {
+        // e.g. an internal timeout: the client is still waiting and must get an answer.
+        var (status, _, _) = await HandleAsync(new OperationCanceledException());
+
+        Assert.Equal(500, status);
+    }
+
     public static TheoryData<Exception> ExpectedExceptions() => new()
     {
         new ValidationException(new Dictionary<string, string[]> { ["title"] = ["Title is required."] }),

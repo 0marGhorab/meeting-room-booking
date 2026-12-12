@@ -29,13 +29,14 @@ public sealed class BookingService(
     {
         await EnsureRoomExistsAsync(roomId, cancellationToken);
 
-        // A booking never crosses midnight, so "on this day" means "starts on this day".
+        // A booking never crosses midnight, so "on this day" means "starts on this day". Comparing with
+        // the end of the day (not the start of the next one) also works for DateOnly.MaxValue.
         var dayStart = date.ToDateTime(TimeOnly.MinValue);
-        var nextDayStart = dayStart.AddDays(1);
+        var dayEnd = date.ToDateTime(TimeOnly.MaxValue);
 
         var bookings = await dbContext.Bookings
             .AsNoTracking()
-            .Where(b => b.RoomId == roomId && b.StartTime >= dayStart && b.StartTime < nextDayStart)
+            .Where(b => b.RoomId == roomId && b.StartTime >= dayStart && b.StartTime <= dayEnd)
             .OrderBy(b => b.StartTime)
             .ToListAsync(cancellationToken);
 

@@ -13,8 +13,21 @@ public sealed class GlobalExceptionHandler(
     IProblemDetailsService problemDetailsService,
     ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
 {
+    /// <summary>Non-standard status (used by nginx) for "the client closed the connection before the response".</summary>
+    public const int ClientClosedRequestStatus = 499;
+
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
+        // The client disconnected, so the request was cancelled on purpose: not a server error, and
+        // there is nobody to send a body to.
+        if (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested)
+        {
+            logger.LogInformation("Request {Method} {Path} was cancelled by the client",
+                httpContext.Request.Method, httpContext.Request.Path);
+            httpContext.Response.StatusCode = ClientClosedRequestStatus;
+            return true;
+        }
+
         var problem = MapToProblemDetails(exception);
 
         if (problem.Status == StatusCodes.Status500InternalServerError)
