@@ -1,85 +1,63 @@
 .booking-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 1rem;
-  padding: 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: #fff;
+  gap: 0 0.85rem;
+}
+
+.full {
+  grid-column: 1 / -1;
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-}
-
-.field input {
-  padding: 0.45rem 0.6rem;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  font: inherit;
-}
-
-.field input[aria-invalid='true'] {
-  border-color: var(--color-danger);
+  gap: 0.35rem;
 }
 
 .field-errors {
-  min-height: 1.25rem;
-  margin: 0 0 0.5rem;
+  min-height: 1.1rem;
+  margin: 0.15rem 0 0.55rem;
   padding: 0;
   list-style: none;
-  color: var(--color-danger);
-  font-size: 0.85rem;
+  color: var(--danger);
+  font-size: 0.8rem;
+  line-height: 1.35;
 }
 
-.hint,
-.banner,
-.submit,
-[aria-live] {
-  grid-column: 1 / -1;
+.summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
 }
 
 .hint {
-  margin: 0 0 0.75rem;
-  color: var(--color-muted);
-  font-size: 0.9rem;
+  color: var(--ink-3);
+  font-size: 0.82rem;
+}
+
+.duration-pill {
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 0.8rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
 .banner {
-  margin: 0 0 0.75rem;
-  padding: 0.6rem 0.75rem;
-  border-radius: 6px;
-}
-
-.banner-error {
-  background: var(--color-danger-bg);
-  color: var(--color-danger);
-}
-
-.banner-success {
-  background: var(--color-success-bg);
-  color: var(--color-success);
+  margin-bottom: 0.9rem;
 }
 
 .submit {
-  justify-self: start;
-  padding: 0.55rem 1.25rem;
-  border: 0;
-  border-radius: 6px;
-  background: var(--color-primary);
-  color: #fff;
-  font: inherit;
-  cursor: pointer;
+  width: 100%;
+  padding: 0.8rem 1rem;
+  font-size: 1rem;
 }
 
-.submit:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-@media (max-width: 600px) {
+@media (max-width: 420px) {
   .booking-form {
     grid-template-columns: 1fr;
   }

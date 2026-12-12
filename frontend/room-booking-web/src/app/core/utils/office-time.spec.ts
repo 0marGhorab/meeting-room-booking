@@ -1,4 +1,8 @@
 import {
+  addDays,
+  formatDay,
+  formatDuration,
+  minutesOfDay,
   buildDateTime,
   describeZoneDifference,
   getCairoNow,
@@ -88,5 +92,29 @@ describe('describeZoneDifference', () => {
     [30, '30 minutes ahead of'],
   ])('%i minutes -> %s', (minutes, expected) => {
     expect(describeZoneDifference(minutes)).toBe(expected);
+  });
+});
+
+describe('day helpers', () => {
+  it('adds days across month and year ends', () => {
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+  });
+
+  it('formats a day in words', () => {
+    // ICU versions differ on the comma after the weekday.
+    expect(formatDay('2026-12-14')).toMatch(/^Monday,? 14 December 2026$/);
+  });
+
+  it.each([
+    [90, '1 h 30 min'],
+    [45, '45 min'],
+    [120, '2 h'],
+  ])('formats %i minutes as %s', (minutes, expected) => {
+    expect(formatDuration(minutes)).toBe(expected);
+  });
+
+  it('turns HH:mm into minutes of the day', () => {
+    expect(minutesOfDay('09:30')).toBe(570);
   });
 });

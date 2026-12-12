@@ -1,18 +1,90 @@
-.status {
-  color: var(--color-muted);
+.cancel-error {
+  margin-bottom: 1rem;
+}
+
+.bar-skeleton {
+  height: 2.4rem;
+  margin-bottom: 1.25rem;
+}
+
+.row-skeleton {
+  height: 4.2rem;
+  margin-bottom: 0.6rem;
 }
 
 .not-found {
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: #fff;
+  display: grid;
+  justify-items: start;
+  gap: 0.4rem;
+  padding: 1.25rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+}
+
+.not-found-title,
+.empty-title {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.day-bar-wrap {
+  margin-bottom: 1.25rem;
+}
+
+.day-summary {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 0.4rem;
+  color: var(--ink-2);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.free {
+  color: var(--success);
+}
+
+.day-bar {
+  position: relative;
+  height: 0.85rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: repeating-linear-gradient(90deg, var(--surface-2) 0 calc(100% / 12 - 1px), var(--line) calc(100% / 12 - 1px) calc(100% / 12));
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.day-bar-segment {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), #d4835c);
+}
+
+.hour-marks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.3rem;
+  color: var(--ink-3);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  padding: 1.5rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+  text-align: center;
 }
 
 .booking-list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.6rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -20,60 +92,99 @@
 
 .booking {
   display: grid;
-  grid-template-columns: 7.5rem 1fr auto auto;
+  grid-template-columns: 7.2rem minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.25rem 1rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: #fff;
+  gap: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
 }
 
 .booking-time {
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.duration {
+  color: var(--ink-3);
+  font-size: 0.78rem;
+}
+
+.what {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.booking-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 0.85rem;
 }
 
 .booking-by {
-  color: var(--color-muted);
-  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-button {
-  padding: 0.3rem 0.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  background: #fff;
-  font: inherit;
-  cursor: pointer;
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 0.62rem;
+  font-weight: 700;
 }
 
-button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.cancel,
-.confirm-yes {
-  color: var(--color-danger);
+.cancel {
+  color: var(--danger);
 }
 
 .confirm {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: flex-end;
+  gap: 0.4rem;
 }
 
-.cancel-error {
-  padding: 0.6rem 0.75rem;
-  border-radius: 6px;
-  background: var(--color-danger-bg);
-  color: var(--color-danger);
+.confirm-q {
+  color: var(--ink-2);
+  font-size: 0.85rem;
 }
 
 @media (max-width: 600px) {
   .booking {
     grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+
+  .confirm {
+    justify-content: flex-start;
   }
 }

@@ -61,6 +61,16 @@ describe('BookingList', () => {
     expect(retry).toHaveBeenCalledOnce();
   });
 
+  it('draws each booking on the 08:00–20:00 day bar and shows free time and initials', () => {
+    render({ status: 'loaded', data: [booking(1, 'Standup')] });
+
+    const segment = element.querySelector<HTMLElement>('.day-bar-segment')!;
+    expect(segment.style.left).toBe('8.333333333333332%');
+    expect(element.querySelector('.free')?.textContent).toContain('11 h free');
+    expect(element.querySelector('.duration')?.textContent).toContain('1 h');
+    expect(element.querySelector('.avatar')?.textContent).toBe('TU');
+  });
+
   describe('cancel', () => {
     beforeEach(() => render({ status: 'loaded', data: [booking(1, 'Standup'), booking(2, 'Retro')] }));
 

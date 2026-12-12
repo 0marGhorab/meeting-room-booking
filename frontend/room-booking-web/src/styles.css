@@ -1,19 +1,41 @@
+/*
+ * Design system: "Cairo Lobby". Warm ivory, ink and Nile-clay terracotta; serif display type over a
+ * system sans. Components use these tokens and the shared classes below (card, eyebrow, buttons,
+ * inputs, skeletons, room tones) so their own stylesheets stay small.
+ */
 :root {
-  --color-header: #0b4f6c;
-  --color-text: #1f2933;
-  --color-muted: #616e7c;
-  --color-border: #d9e2ec;
-  --color-primary: #0b6e99;
-  --color-danger: #b42318;
-  --color-danger-bg: #fef3f2;
-  --color-success: #067647;
-  --color-success-bg: #ecfdf3;
-  --color-warning-bg: #fffaeb;
-  --color-warning: #93370d;
+  --bg: #f4efe7;
+  --surface: #fffdf9;
+  --surface-2: #f8f4ee;
+  --ink: #1c1a17;
+  --ink-2: #57524b;
+  --ink-3: #8a8379;
+  --line: #e6ded2;
+  --line-strong: #d4c9b9;
+  --accent: #b85a35;
+  --accent-ink: #8f4122;
+  --accent-soft: #f6e4d9;
+  --success: #2f6b4b;
+  --success-soft: #e3efe7;
+  --danger: #b3261e;
+  --danger-soft: #fbe9e6;
+  --warning: #855000;
+  --warning-soft: #fbf0d8;
 
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  color: var(--color-text);
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --font-body: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+
+  --radius: 18px;
+  --radius-sm: 11px;
+  --shadow-sm: 0 1px 2px rgb(28 26 23 / 5%);
+  --shadow: 0 1px 2px rgb(28 26 23 / 4%), 0 14px 34px -18px rgb(28 26 23 / 24%);
+  --shadow-lg: 0 2px 6px rgb(28 26 23 / 6%), 0 28px 64px -22px rgb(28 26 23 / 38%);
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  font-family: var(--font-body);
+  color: var(--ink);
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
 }
 
 * {
@@ -21,6 +43,287 @@
 }
 
 body {
+  min-height: 100vh;
   margin: 0;
-  background: #f5f7fa;
+  background:
+    radial-gradient(1100px 560px at 92% -12%, #f7e3d4 0%, transparent 62%),
+    radial-gradient(900px 520px at -12% 6%, #e6ede4 0%, transparent 58%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+}
+
+h1 {
+  font-size: clamp(2rem, 4vw, 2.9rem);
+}
+
+h2 {
+  font-size: 1.35rem;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---- Building blocks ------------------------------------------------------------------------- */
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.eyebrow {
+  margin-bottom: 0.35rem;
+  color: var(--ink-3);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.lead {
+  max-width: 38rem;
+  margin-top: 0.6rem;
+  color: var(--ink-2);
+  font-size: 1.05rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Buttons ---------------------------------------------------------------------------------- */
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.55rem 1.1rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    transform 0.18s var(--ease),
+    box-shadow 0.18s var(--ease),
+    background-color 0.18s var(--ease),
+    opacity 0.18s;
+}
+
+.btn-primary {
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: 0 8px 20px -10px rgb(28 26 23 / 60%);
+}
+
+.btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: #2b2824;
+}
+
+.btn-primary:disabled {
+  opacity: 0.35;
+  box-shadow: none;
+}
+
+.btn-ghost {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  border-color: var(--ink-3);
+}
+
+.btn-danger {
+  border-color: transparent;
+  background: var(--danger);
+  color: #fff;
+}
+
+.btn-sm {
+  padding: 0.3rem 0.8rem;
+  font-size: 0.85rem;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 2.3rem;
+  height: 2.3rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 1.15rem;
+  line-height: 1;
+  transition: border-color 0.18s, transform 0.18s var(--ease);
+}
+
+.icon-btn:hover {
+  border-color: var(--ink-3);
+  transform: translateY(-1px);
+}
+
+/* ---- Form controls ---------------------------------------------------------------------------- */
+
+input {
+  width: 100%;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  transition: border-color 0.18s, box-shadow 0.18s, background-color 0.18s;
+}
+
+input:hover {
+  border-color: var(--line-strong);
+}
+
+input:focus {
+  border-color: var(--accent);
+  outline: none;
+  background: var(--surface);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--danger);
+  background: #fffaf9;
+}
+
+label {
+  color: var(--ink-2);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.label-note {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+/* ---- Messages --------------------------------------------------------------------------------- */
+
+.notice {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.92rem;
+}
+
+.notice-error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.notice-success {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.notice-warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+/* ---- Loading skeletons ------------------------------------------------------------------------ */
+
+.skeleton {
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, #ece5da 0%, #f6f1ea 45%, #ece5da 90%);
+  background-size: 220% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+
+/* ---- Room "art": a colour story per room, with lobby arches --------------------------------- */
+
+.tone-0 { background: linear-gradient(135deg, #18424d 0%, #2c7672 55%, #a3cbbb 100%); }
+.tone-1 { background: linear-gradient(135deg, #94622e 0%, #d4a35b 55%, #f1ddb0 100%); }
+.tone-2 { background: linear-gradient(135deg, #6e291c 0%, #b85a35 55%, #ebb48f 100%); }
+.tone-3 { background: linear-gradient(135deg, #332e4f 0%, #685a8c 55%, #cbbbd9 100%); }
+.tone-4 { background: linear-gradient(135deg, #142d47 0%, #2c5f8c 55%, #a9c8de 100%); }
+
+.arches {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.arches::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  z-index: -1;
+  height: 62%;
+  background: radial-gradient(circle at 50% 100%, transparent 40%, rgb(255 255 255 / 16%) 41%, rgb(255 255 255 / 16%) 43%, transparent 44%);
+  background-size: 54px 54px;
+  background-position: center bottom;
+  background-repeat: repeat-x;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

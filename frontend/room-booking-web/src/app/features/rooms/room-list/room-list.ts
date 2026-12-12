@@ -6,6 +6,7 @@ import { Room } from '../../../core/models/room';
 import { RoomService } from '../../../core/services/room.service';
 import { toApiError } from '../../../core/utils/api-error';
 import { ErrorPanel } from '../../../shared/error-panel/error-panel';
+import { roomTone } from '../../../shared/room-tone';
 
 @Component({
   selector: 'app-room-list',
@@ -18,6 +19,8 @@ export class RoomList {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly state = signal<LoadState<Room[]>>({ status: 'loading' });
+  protected readonly tone = roomTone;
+  protected readonly placeholders = [1, 2, 3];
 
   constructor() {
     this.load();

@@ -95,3 +95,30 @@ export function describeZoneDifference(differenceMinutes: number): string | null
     .join(' ');
   return differenceMinutes < 0 ? `${amount} behind` : `${amount} ahead of`;
 }
+
+/** `09:30` → 570. */
+export function minutesOfDay(time: string): number {
+  return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+}
+
+/** 90 → "1 h 30 min", 45 → "45 min", 120 → "2 h". */
+export function formatDuration(totalMinutes: number): string {
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return [hours ? `${hours} h` : '', minutes ? `${minutes} min` : ''].filter(Boolean).join(' ') || '0 min';
+}
+
+/** Calendar arithmetic on a `yyyy-MM-dd` day (no time, no zone): `addDays('2026-12-31', 1)` → `2027-01-01`. */
+export function addDays(date: string, days: number): string {
+  const [year, month, day] = date.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + days));
+  return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}`;
+}
+
+const longDay = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+/** `2026-12-14` → "Monday 14 December 2026". The day is formatted as a calendar date, never shifted by a zone. */
+export function formatDay(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return longDay.format(new Date(Date.UTC(year, month - 1, day)));
+}

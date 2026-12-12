@@ -5,7 +5,7 @@ import { ApiError } from '../../../core/models/api-error';
 import { Booking } from '../../../core/models/booking';
 import { BookingService } from '../../../core/services/booking.service';
 import { toApiError } from '../../../core/utils/api-error';
-import { buildDateTime, timeOfDay } from '../../../core/utils/office-time';
+import { buildDateTime, formatDuration, minutesOfDay, timeOfDay } from '../../../core/utils/office-time';
 import { ZoneWarning } from '../../../shared/zone-warning/zone-warning';
 import {
   BOOKED_BY_MAX_LENGTH,
@@ -88,6 +88,15 @@ export class BookingForm {
       if (startTime && TIME_PATTERN.test(startTime)) this.form.controls.startTime.setValue(startTime);
       if (endTime && TIME_PATTERN.test(endTime)) this.form.controls.endTime.setValue(endTime);
     });
+  }
+
+  /** "1 h 30 min" while the chosen times make a valid range, otherwise null. */
+  protected durationLabel(): string | null {
+    const { startTime, endTime } = this.form.getRawValue();
+    if (!startTime || !endTime || this.form.hasError('times')) {
+      return null;
+    }
+    return formatDuration(minutesOfDay(endTime) - minutesOfDay(startTime));
   }
 
   /** Every message for a field: its own validators, the time rules and the server's 400. */

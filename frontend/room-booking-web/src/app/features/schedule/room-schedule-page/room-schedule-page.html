@@ -1,27 +1,50 @@
-<a class="back" routerLink="/rooms">← All rooms</a>
+<a class="back" routerLink="/rooms"><span aria-hidden="true">←</span> All rooms</a>
 
-<h1>{{ roomName() ?? 'Room ' + id() }}</h1>
+<header class="hero arches {{ tone() }}">
+  <p class="eyebrow">
+    @if (room(); as r) {
+      Floor {{ r.floor }} · Up to {{ r.capacity }} people
+    } @else {
+      Meeting room
+    }
+  </p>
+  <h1>{{ roomName() ?? 'Room ' + id() }}</h1>
+</header>
 
-<section class="schedule" aria-labelledby="schedule-heading">
-  <div class="schedule-header">
-    <h2 id="schedule-heading">Bookings</h2>
-    <label class="date-picker">
-      Day (Cairo)
-      <input type="date" [value]="selectedDate()" (change)="onDateChange($event)" />
-    </label>
-  </div>
+<div class="layout">
+  <section class="card panel schedule" aria-labelledby="schedule-heading">
+    <div class="schedule-header">
+      <div>
+        <p class="eyebrow">Schedule{{ isToday() ? ' · Today' : '' }}</p>
+        <h2 id="schedule-heading">{{ dayLabel() }}</h2>
+      </div>
+      <div class="day-nav">
+        <button type="button" class="icon-btn prev-day" aria-label="Previous day" (click)="shiftDay(-1)">‹</button>
+        <label class="visually-hidden" for="schedule-date">Day (Cairo)</label>
+        <input id="schedule-date" type="date" [value]="selectedDate()" (change)="onDateChange($event)" />
+        <button type="button" class="icon-btn next-day" aria-label="Next day" (click)="shiftDay(1)">›</button>
+        @if (!isToday()) {
+          <button type="button" class="btn btn-ghost btn-sm today" (click)="goToToday()">Today</button>
+        }
+      </div>
+    </div>
 
-  <app-booking-list [state]="bookings()" (retry)="reload()" (changed)="reload()" />
-</section>
-
-@if (!roomNotFound()) {
-  <section class="booking-section" aria-labelledby="booking-heading">
-    <h2 id="booking-heading">Book this room on {{ selectedDate() }}</h2>
-    <app-booking-form
-      [roomId]="roomId()"
-      [date]="selectedDate()"
-      [initialStart]="start()"
-      [initialEnd]="end()"
-      (created)="reload()" (refreshNeeded)="reload()" />
+    <app-booking-list [state]="bookings()" (retry)="reload()" (changed)="reload()" />
   </section>
-}
+
+  @if (!roomNotFound()) {
+    <section class="card panel booking-section" aria-labelledby="booking-heading">
+      <p class="eyebrow">New booking</p>
+      <h2 id="booking-heading">Book {{ roomName() ?? 'this room' }}</h2>
+      <p class="sub">{{ dayLabel() }} · Cairo time</p>
+      <app-booking-form
+        [roomId]="roomId()"
+        [date]="selectedDate()"
+        [initialStart]="start()"
+        [initialEnd]="end()"
+        (created)="reload()"
+        (refreshNeeded)="reload()"
+      />
+    </section>
+  }
+</div>

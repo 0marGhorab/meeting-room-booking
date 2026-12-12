@@ -1,22 +1,25 @@
 @if (open()) {
   <section id="room-suggestion-panel" class="panel" role="dialog" aria-labelledby="suggestion-heading">
     <header class="panel-header">
-      <h2 id="suggestion-heading">Find the best room</h2>
-      <button type="button" class="close" aria-label="Close" (click)="close()">×</button>
+      <div>
+        <p class="eyebrow">Room finder</p>
+        <h2 id="suggestion-heading">Find the best room</h2>
+      </div>
+      <button type="button" class="close icon-btn" aria-label="Close" (click)="close()">×</button>
     </header>
 
-    <form [formGroup]="form" (ngSubmit)="search()">
+    <form [formGroup]="form" (ngSubmit)="search()" novalidate>
       <div class="row">
         <label for="suggest-date">Day</label>
         <input id="suggest-date" type="date" formControlName="date" />
       </div>
       <div class="row two">
         <div>
-          <label for="suggest-start">From (Cairo)</label>
+          <label for="suggest-start">From <span class="label-note">· Cairo</span></label>
           <input id="suggest-start" type="time" formControlName="startTime" [min]="opening" [max]="closing" [step]="step" />
         </div>
         <div>
-          <label for="suggest-end">To (Cairo)</label>
+          <label for="suggest-end">To <span class="label-note">· Cairo</span></label>
           <input id="suggest-end" type="time" formControlName="endTime" [min]="opening" [max]="closing" [step]="step" />
         </div>
       </div>
@@ -33,14 +36,14 @@
         </ul>
       }
 
-      <button type="submit" class="search" [disabled]="form.invalid || searching()">
+      <button type="submit" class="search btn btn-primary" [disabled]="form.invalid || searching()">
         {{ searching() ? 'Searching…' : 'Suggest a room' }}
       </button>
     </form>
 
     <div class="results" aria-live="polite">
       @if (error(); as e) {
-        <p class="error" role="alert">{{ e.message }}</p>
+        <p class="error notice notice-error" role="alert">{{ e.message }}</p>
       }
       @if (result(); as r) {
         @if (r.rooms.length === 0) {
@@ -48,18 +51,24 @@
         } @else {
           @let best = r.rooms[0];
           <div class="best">
-            <span class="best-label">Best match</span>
-            <strong class="room-name">{{ best.name }}</strong>
-            <span class="room-meta">{{ best.capacity }} people · Floor {{ best.floor }}</span>
-            <a class="book" [routerLink]="['/rooms', best.id]" [queryParams]="bookingLink(r.search)" (click)="close()">
-              Book it for {{ r.search.startTime }}–{{ r.search.endTime }}
-            </a>
+            <div class="best-art arches {{ tone(best.id) }}" aria-hidden="true">
+              <span class="best-label">Best match</span>
+              <span class="initial">{{ best.name.charAt(0) }}</span>
+            </div>
+            <div class="best-body">
+              <strong class="room-name">{{ best.name }}</strong>
+              <span class="room-meta">{{ best.capacity }} people · Floor {{ best.floor }}</span>
+              <a class="book btn btn-primary btn-sm" [routerLink]="['/rooms', best.id]" [queryParams]="bookingLink(r.search)" (click)="close()">
+                Book it for {{ r.search.startTime }}–{{ r.search.endTime }}
+              </a>
+            </div>
           </div>
           @if (r.rooms.length > 1) {
-            <p class="also">Also free:</p>
+            <p class="also eyebrow">Also free</p>
             <ul class="alternatives">
               @for (room of r.rooms.slice(1); track room.id) {
                 <li>
+                  <span class="swatch {{ tone(room.id) }}" aria-hidden="true"></span>
                   <a [routerLink]="['/rooms', room.id]" [queryParams]="bookingLink(r.search)" (click)="close()">{{ room.name }}</a>
                   <span class="room-meta">{{ room.capacity }} people · Floor {{ room.floor }}</span>
                 </li>
@@ -75,13 +84,18 @@
 <button
   type="button"
   class="fab"
+  [class.is-open]="open()"
   [attr.aria-expanded]="open()"
   aria-controls="room-suggestion-panel"
   [attr.aria-label]="open() ? 'Close room finder' : 'Find a room'"
-  [title]="open() ? 'Close room finder' : 'Find a room'"
   (click)="toggle()"
 >
-  <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
-    <path fill="currentColor" d="M9.5 3a6.5 6.5 0 0 1 5.2 10.4l5.4 5.4-1.4 1.4-5.4-5.4A6.5 6.5 0 1 1 9.5 3Zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z" />
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+    @if (open()) {
+      <path fill="currentColor" d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z" />
+    } @else {
+      <path fill="currentColor" d="M12 2.5l1.6 4.2 4.4.4-3.4 2.9 1 4.3L12 12l-3.6 2.3 1-4.3L6 7.1l4.4-.4L12 2.5ZM5 17h14v2H5v-2Zm2 3h10v1.5H7V20Z" />
+    }
   </svg>
+  <span class="fab-label" aria-hidden="true">{{ open() ? 'Close' : 'Find a room' }}</span>
 </button>

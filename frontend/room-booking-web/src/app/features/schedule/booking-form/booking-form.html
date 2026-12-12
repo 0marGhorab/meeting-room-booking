@@ -1,9 +1,9 @@
 <app-zone-warning />
 
-<form [formGroup]="form" (ngSubmit)="submit()" class="booking-form">
-  <div class="field">
+<form [formGroup]="form" (ngSubmit)="submit()" class="booking-form" novalidate>
+  <div class="field full">
     <label for="booking-title">Title</label>
-    <input id="booking-title" formControlName="title" autocomplete="off"
+    <input id="booking-title" formControlName="title" autocomplete="off" placeholder="e.g. Sprint planning"
            [attr.aria-invalid]="showErrors('title')" aria-describedby="booking-title-errors" />
     <ul id="booking-title-errors" class="field-errors">
       @if (showErrors('title')) {
@@ -14,9 +14,9 @@
     </ul>
   </div>
 
-  <div class="field">
+  <div class="field full">
     <label for="booking-by">Booked by</label>
-    <input id="booking-by" formControlName="bookedBy" autocomplete="name"
+    <input id="booking-by" formControlName="bookedBy" autocomplete="name" placeholder="Your name or email"
            [attr.aria-invalid]="showErrors('bookedBy')" aria-describedby="booking-by-errors" />
     <ul id="booking-by-errors" class="field-errors">
       @if (showErrors('bookedBy')) {
@@ -28,7 +28,7 @@
   </div>
 
   <div class="field">
-    <label for="booking-start">Start (Cairo time)</label>
+    <label for="booking-start">Start <span class="label-note">· Cairo time</span></label>
     <input id="booking-start" type="time" formControlName="startTime" [min]="opening" [max]="closing" [step]="step"
            [attr.aria-invalid]="showErrors('startTime')" aria-describedby="booking-start-errors" />
     <ul id="booking-start-errors" class="field-errors">
@@ -41,7 +41,7 @@
   </div>
 
   <div class="field">
-    <label for="booking-end">End (Cairo time)</label>
+    <label for="booking-end">End <span class="label-note">· Cairo time</span></label>
     <input id="booking-end" type="time" formControlName="endTime" [min]="opening" [max]="closing" [step]="step"
            [attr.aria-invalid]="showErrors('endTime')" aria-describedby="booking-end-errors" />
     <ul id="booking-end-errors" class="field-errors">
@@ -53,20 +53,25 @@
     </ul>
   </div>
 
-  <p class="hint">Bookings are between {{ opening }} and {{ closing }}, at most 4 hours.</p>
+  <div class="summary full">
+    <span class="hint">Open {{ opening }}–{{ closing }} · max 4 hours</span>
+    @if (durationLabel(); as duration) {
+      <span class="duration-pill">{{ duration }}</span>
+    }
+  </div>
 
-  <div aria-live="assertive">
+  <div class="full" aria-live="assertive">
     @if (banner(); as error) {
-      <p class="banner banner-error" role="alert">{{ error.message }}</p>
+      <p class="notice notice-error banner banner-error" role="alert">{{ error.message }}</p>
     }
   </div>
-  <div aria-live="polite">
+  <div class="full" aria-live="polite">
     @if (success(); as message) {
-      <p class="banner banner-success">{{ message }}</p>
+      <p class="notice notice-success banner banner-success">{{ message }}</p>
     }
   </div>
 
-  <button type="submit" class="submit" [disabled]="form.invalid || submitting()">
+  <button type="submit" class="submit btn btn-primary full" [disabled]="form.invalid || submitting()">
     {{ submitting() ? 'Booking…' : 'Book room' }}
   </button>
 </form>

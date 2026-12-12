@@ -7,7 +7,8 @@ import { LoadState } from '../../../core/models/load-state';
 import { Room } from '../../../core/models/room';
 import { RoomService } from '../../../core/services/room.service';
 import { toApiError } from '../../../core/utils/api-error';
-import { getCairoToday } from '../../../core/utils/office-time';
+import { addDays, formatDay, getCairoToday } from '../../../core/utils/office-time';
+import { roomTone } from '../../../shared/room-tone';
 import { BookingForm } from '../booking-form/booking-form';
 import { BookingList } from '../booking-list/booking-list';
 
@@ -38,9 +39,14 @@ export class RoomSchedulePage {
     const date = this.date();
     return date && DATE_PATTERN.test(date) ? date : getCairoToday();
   });
+  protected readonly dayLabel = computed(() => formatDay(this.selectedDate()));
+  protected readonly isToday = computed(() => this.selectedDate() === getCairoToday());
 
   private readonly rooms = signal<Room[]>([]);
-  protected readonly roomName = computed(() => this.rooms().find((room) => room.id === this.roomId())?.name ?? null);
+  protected readonly room = computed(() => this.rooms().find((room) => room.id === this.roomId()) ?? null);
+  protected readonly roomName = computed(() => this.room()?.name ?? null);
+  protected readonly tone = computed(() => roomTone(this.roomId()));
+
   protected readonly bookings = signal<LoadState<Booking[]>>({ status: 'loading' });
   protected readonly roomNotFound = computed(() => {
     const state = this.bookings();
@@ -79,8 +85,21 @@ export class RoomSchedulePage {
   protected onDateChange(event: Event): void {
     const date = (event.target as HTMLInputElement).value;
     if (DATE_PATTERN.test(date)) {
-      void this.router.navigate([], { relativeTo: this.route, queryParams: { date }, queryParamsHandling: 'merge' });
+      this.goTo(date);
     }
+  }
+
+  protected shiftDay(days: number): void {
+    this.goTo(addDays(this.selectedDate(), days));
+  }
+
+  protected goToToday(): void {
+    this.goTo(getCairoToday());
+  }
+
+  private goTo(date: string): void {
+    // Prefilled times belong to the suggestion's day; drop them when the user picks another day.
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { date, start: null, end: null }, queryParamsHandling: 'merge' });
   }
 
   private loadBookings(roomId: number, date: string): Observable<LoadState<Booking[]>> {

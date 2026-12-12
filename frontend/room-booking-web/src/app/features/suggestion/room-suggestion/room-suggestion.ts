@@ -7,6 +7,7 @@ import { ApiError } from '../../../core/models/api-error';
 import { Room } from '../../../core/models/room';
 import { RoomService } from '../../../core/services/room.service';
 import { toApiError } from '../../../core/utils/api-error';
+import { roomTone } from '../../../shared/room-tone';
 import { CLOSING_TIME, OPENING_TIME, SLOT_MINUTES, TimeErrors, bookingTimesValidator } from '../../schedule/booking-form/booking-rules';
 
 export const MAX_ATTENDEES = 1000;
@@ -41,6 +42,7 @@ export class RoomSuggestion {
   protected readonly closing = CLOSING_TIME;
   protected readonly step = SLOT_MINUTES * 60;
   protected readonly maxAttendees = MAX_ATTENDEES;
+  protected readonly tone = roomTone;
 
   protected readonly open = signal(false);
   protected readonly searching = signal(false);

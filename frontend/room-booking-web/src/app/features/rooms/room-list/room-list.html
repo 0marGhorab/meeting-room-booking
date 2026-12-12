@@ -1,20 +1,40 @@
-<h1>Meeting rooms</h1>
-<p class="hint">Choose a room to see its bookings and book it.</p>
+<header class="page-head">
+  <p class="eyebrow">Cairo office · Meeting rooms</p>
+  <h1>Find your room</h1>
+  <p class="lead">Pick a room to see its day and book a slot, or let the room finder suggest the best fit for your group.</p>
+</header>
 
 @let s = state();
 @if (s.status === 'loading') {
-  <p class="status" aria-live="polite">Loading rooms…</p>
+  <p class="visually-hidden" aria-live="polite">Loading rooms…</p>
+  <div class="room-grid" aria-hidden="true">
+    @for (placeholder of placeholders; track placeholder) {
+      <div class="skeleton room-skeleton"></div>
+    }
+  </div>
 } @else if (s.status === 'error') {
   <app-error-panel [message]="s.error.message" (retry)="load()" />
 } @else if (s.data.length === 0) {
-  <p class="status">No rooms are available.</p>
+  <p class="empty">No rooms are available.</p>
 } @else {
-  <ul class="room-list">
+  <ul class="room-grid room-list">
     @for (room of s.data; track room.id) {
       <li>
         <a class="room-card" [routerLink]="['/rooms', room.id]">
-          <span class="room-name">{{ room.name }}</span>
-          <span class="room-meta">{{ room.capacity }} people · Floor {{ room.floor }}</span>
+          <div class="room-art arches {{ tone(room.id) }}" aria-hidden="true">
+            <span class="initial">{{ room.name.charAt(0) }}</span>
+            <span class="seats">{{ room.capacity }} seats</span>
+          </div>
+          <div class="room-body">
+            <span class="room-name">{{ room.name }}</span>
+            <span class="room-meta">
+              <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+                <path fill="currentColor" d="M7 9a3 3 0 1 1 0-6 3 3 0 0 1 0 6Zm6.5 0a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5ZM1.5 16c0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5v1h-11v-1Zm12.5 1v-1c0-1.5-.5-2.9-1.4-4 .3 0 .6-.1.9-.1 2.5 0 4.5 1.8 4.5 4.1v1H14Z" />
+              </svg>
+              {{ room.capacity }} people · Floor {{ room.floor }}
+            </span>
+            <span class="room-cta">See the day <span aria-hidden="true">→</span></span>
+          </div>
         </a>
       </li>
     }

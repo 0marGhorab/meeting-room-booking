@@ -361,18 +361,28 @@ frontend/room-booking-web/src/
 
 Routes: `/` redirects to `/rooms`; `/rooms` lists the rooms; `/rooms/:id?date=yyyy-MM-dd` shows a room's schedule for a day with the booking form on the same page (optional `&start=HH:mm&end=HH:mm` prefill the form's times). Unknown URLs go to `/rooms`.
 
-**What the tests cover** (99 tests, `*.spec.ts` next to each file):
+**What the tests cover** (108 tests, `*.spec.ts` next to each file):
 
 | Area | Covered |
 |---|---|
 | `core/utils` | `toApiError` for 400 / 404 / 409 / network (0) / 500 / non-HTTP errors; `buildDateTime` never adds `Z`; Cairo time in winter and summer; zone offset differences |
 | `core/services` | Every call's URL, method, body and query params with `HttpTestingController` |
 | Rooms page | Data, loading, empty, error + Retry |
-| Schedule page and list | Loads the URL's date, default today, date change updates the URL and reloads, empty, 404 "Room not found", Retry, **stale response ignored**, prefilled times |
+| Schedule page and list | Loads the URL's date, default today, date change and previous / next day update the URL and reload, day bar position and free time, empty, 404 "Room not found", Retry, **stale response ignored**, prefilled times |
 | Booking form | Each rule (end <= start, over 4 h, exactly 4 h ok, outside 08:00–20:00, past start), all errors together, payload format, submit disabled in flight, 400 mapped to fields, 409 keeps values and refreshes, success resets, zone warning only when offsets differ |
 | Cancel | Nothing sent before Yes, No does nothing, confirmed cancel reloads, buttons disabled in flight, failure, 404 |
-| Clock | Cairo time shown, ticks every second, timer cleared on destroy (fake timers) |
+| Clock | Cairo time, offset and date shown, analog hand angles, ticks every second, timer cleared on destroy (fake timers) |
 | Room suggestion | Open/close (button, Escape), request sent, best match + alternatives, "Book it" link with times, nothing fits, client rule checks, 400 messages, in-flight state |
+
+### Visual design
+
+A warm, editorial look ("Cairo lobby") instead of a default admin style, built with plain CSS and system fonts only (no UI library, no web fonts):
+
+- **Design tokens** in `src/styles.css`: ivory background, ink text, terracotta accent; serif display type (Palatino / Iowan) over a system sans; shared classes for cards, buttons, inputs, notices and loading skeletons, so component stylesheets stay small.
+- **A colour story per room** (`shared/room-tone.ts` → `tone-0` … `tone-4`): Nile teal, Pyramids sand, Luxor terracotta, Aswan dusk, Alexandria sea, with a row of lobby arches. Used on the room cards, the schedule hero and the room finder.
+- **Floating office clock** (bottom left): an analog face with hour, minute and second hands plus a digital readout, the Cairo UTC offset and the date, on frosted glass.
+- **Schedule:** previous / next day and Today buttons, a 08:00–20:00 day bar showing booked time and how much is free, agenda rows with duration and initials, and the booking form in a sticky card with a live duration preview.
+- Skeleton placeholders while loading, visible focus rings, `prefers-reduced-motion` respected, responsive down to phone width (compact clock and finder button).
 
 ### Decisions and tradeoffs
 

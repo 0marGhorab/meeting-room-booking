@@ -74,6 +74,21 @@ describe('RoomSchedulePage', () => {
     expect(getBookings).toHaveBeenLastCalledWith(1, '2026-12-15');
   });
 
+  it('moves to the previous and next day with the arrows, dropping prefilled times', async () => {
+    const { harness, element } = await open('/rooms/1?date=2026-12-31&start=09:00&end=10:00');
+
+    element.querySelector<HTMLButtonElement>('.next-day')!.click();
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/rooms/1?date=2027-01-01');
+
+    element.querySelector<HTMLButtonElement>('.prev-day')!.click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(TestBed.inject(Router).url).toBe('/rooms/1?date=2026-12-31');
+    expect(getBookings).toHaveBeenLastCalledWith(1, '2026-12-31');
+    expect(element.querySelector('#schedule-heading')?.textContent).toMatch(/Thursday,? 31 December 2026/);
+  });
+
   it('shows the empty state when the day has no bookings', async () => {
     const { element } = await open('/rooms/1?date=2026-12-14');
 

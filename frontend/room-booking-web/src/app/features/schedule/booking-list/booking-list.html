@@ -1,41 +1,77 @@
 @let s = state();
 @if (cancelError(); as failure) {
-  <p class="cancel-error" role="alert">Could not cancel the booking: {{ failure.message }}</p>
+  <p class="notice notice-error cancel-error" role="alert">Could not cancel the booking: {{ failure.message }}</p>
 }
 
 @if (s.status === 'loading') {
-  <p class="status" aria-live="polite">Loading bookings…</p>
+  <p class="visually-hidden" aria-live="polite">Loading bookings…</p>
+  <div aria-hidden="true">
+    <div class="skeleton bar-skeleton"></div>
+    <div class="skeleton row-skeleton"></div>
+    <div class="skeleton row-skeleton"></div>
+  </div>
 } @else if (s.status === 'error' && s.error.status === 404) {
   <div class="not-found" role="alert">
-    <p>Room not found. It may have been removed, or the link is wrong.</p>
-    <a routerLink="/rooms">Back to all rooms</a>
+    <p class="not-found-title">Room not found</p>
+    <p>It may have been removed, or the link is wrong.</p>
+    <a class="btn btn-ghost btn-sm" routerLink="/rooms">Back to all rooms</a>
   </div>
 } @else if (s.status === 'error') {
   <app-error-panel [message]="s.error.message" (retry)="retry.emit()" />
-} @else if (s.data.length === 0) {
-  <p class="status empty">No bookings for this day.</p>
 } @else {
-  <ul class="booking-list">
-    @for (booking of s.data; track booking.id) {
-      <li class="booking">
-        <span class="booking-time">{{ timeOfDay(booking.startTime) }}–{{ timeOfDay(booking.endTime) }}</span>
-        <span class="booking-title">{{ booking.title }}</span>
-        <span class="booking-by">{{ booking.bookedBy }}</span>
+  <div class="day-bar-wrap">
+    <div class="day-summary">
+      <span>{{ s.data.length }} {{ s.data.length === 1 ? 'booking' : 'bookings' }}</span>
+      <span class="free">{{ freeLabel() }} free</span>
+    </div>
+    <div class="day-bar" role="img" [attr.aria-label]="s.data.length + ' bookings between 08:00 and 20:00'">
+      @for (segment of segments(); track segment.id) {
+        <span class="day-bar-segment" [style.left.%]="segment.left" [style.width.%]="segment.width" [title]="segment.title"></span>
+      }
+    </div>
+    <div class="hour-marks" aria-hidden="true">
+      @for (mark of hourMarks; track mark) {
+        <span>{{ mark }}</span>
+      }
+    </div>
+  </div>
 
-        @if (confirmingId() === booking.id) {
-          <span class="confirm" role="group" [attr.aria-label]="'Cancel ' + booking.title + '?'">
-            <span>Cancel this booking?</span>
-            <button type="button" class="confirm-yes" [disabled]="cancellingId() === booking.id" (click)="confirmCancel(booking)">
-              {{ cancellingId() === booking.id ? 'Cancelling…' : 'Yes, cancel' }}
+  @if (s.data.length === 0) {
+    <div class="empty">
+      <p class="empty-title">No bookings for this day.</p>
+      <p>The room is free from 08:00 to 20:00. Pick a time in the booking form to book it.</p>
+    </div>
+  } @else {
+    <ul class="booking-list">
+      @for (booking of s.data; track booking.id) {
+        <li class="booking">
+          <div class="slot">
+            <span class="booking-time">{{ timeOfDay(booking.startTime) }}–{{ timeOfDay(booking.endTime) }}</span>
+            <span class="duration">{{ duration(booking) }}</span>
+          </div>
+          <div class="what">
+            <span class="booking-title">{{ booking.title }}</span>
+            <span class="who">
+              <span class="avatar" aria-hidden="true">{{ initials(booking.bookedBy) }}</span>
+              <span class="booking-by">{{ booking.bookedBy }}</span>
+            </span>
+          </div>
+
+          @if (confirmingId() === booking.id) {
+            <span class="confirm" role="group" [attr.aria-label]="'Cancel ' + booking.title + '?'">
+              <span class="confirm-q">Cancel this booking?</span>
+              <button type="button" class="confirm-yes btn btn-danger btn-sm" [disabled]="cancellingId() === booking.id" (click)="confirmCancel(booking)">
+                {{ cancellingId() === booking.id ? 'Cancelling…' : 'Yes, cancel' }}
+              </button>
+              <button type="button" class="confirm-no btn btn-ghost btn-sm" [disabled]="cancellingId() === booking.id" (click)="keep()">No</button>
+            </span>
+          } @else {
+            <button type="button" class="cancel btn btn-ghost btn-sm" [attr.aria-label]="'Cancel ' + booking.title" (click)="askToCancel(booking)">
+              Cancel
             </button>
-            <button type="button" class="confirm-no" [disabled]="cancellingId() === booking.id" (click)="keep()">No</button>
-          </span>
-        } @else {
-          <button type="button" class="cancel" [attr.aria-label]="'Cancel ' + booking.title" (click)="askToCancel(booking)">
-            Cancel
-          </button>
-        }
-      </li>
-    }
-  </ul>
+          }
+        </li>
+      }
+    </ul>
+  }
 }
