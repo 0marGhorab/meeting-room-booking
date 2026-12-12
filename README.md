@@ -21,7 +21,8 @@ dotnet run --project src/RoomBooking.Api
 ```
 
 - API: `http://localhost:5080`
-- Swagger UI (Development only): `http://localhost:5080/swagger`
+- Swagger UI (Development only): `http://localhost:5080/swagger` (opens automatically)
+- CORS allows the Angular dev server at `http://localhost:4200`
 
 On first start the API creates a SQLite database file, `src/RoomBooking.Api/roombooking.db`, and seeds the five office rooms. To start again from an empty database, stop the API and delete that file.
 
@@ -55,6 +56,18 @@ Content-Type: application/json
 ```
 
 Controllers only bind the request, call one service method and return the result; status codes for errors come from the global exception handler (see [Error contract](#error-contract)). Every action declares its responses with `[ProducesResponseType]`, so Swagger shows them all.
+
+### Configuration
+
+All settings are in `src/RoomBooking.Api/appsettings.json` and can be overridden per environment (`appsettings.{Environment}.json`) or with environment variables (`:` becomes `__`):
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `ConnectionStrings:RoomBooking` | `Data Source=roombooking.db` | SQLite database file |
+| `Office:TimeZoneId` | `Africa/Cairo` | Office time zone (IANA id) for all booking times |
+| `Cors:AllowedOrigins` | `["http://localhost:4200"]` | Frontend origins allowed to call the API |
+
+For example, to allow a frontend on another port: `Cors__AllowedOrigins__0=http://localhost:4300 dotnet run --project src/RoomBooking.Api`.
 
 ### Project structure
 
@@ -101,6 +114,20 @@ The office is in Cairo, and every booking rule ("not in the past", "08:00 to 20:
 | Only strict ISO 8601 is accepted (`2026-12-14T10:00`, seconds optional) | Culture-dependent parsing | No ambiguity between `12/11` and `11/12`. | Other formats return an error. |
 
 **Frontend responsibility:** the browser's clock and zone can differ from the office's. The UI should present and send times as office time, and should not compute "is this in the past" from the browser clock alone; the server's check is the one that counts.
+
+### Dependency injection lifetimes
+
+| Service | Lifetime | Why |
+|---|---|---|
+| `AppDbContext` | Scoped | One unit of work per request; `DbContext` is not thread-safe. |
+| `IBookingService` → `BookingService` | Scoped | Uses the scoped `DbContext`. |
+| `IRoomService` → `RoomService` | Scoped | Uses the scoped `DbContext`. |
+| `IClock` → `OfficeClock` | Singleton | Stateless; the time zone is resolved once at startup. |
+| `IRoomLockProvider` → `RoomLockProvider` | **Singleton (required)** | Every request must get the same lock per room, or nothing is serialised (see [Preventing double bookings](#preventing-double-bookings-under-concurrency)). |
+| `BookingValidator` | Singleton | Stateless; depends only on the singleton `IClock`. |
+| `GlobalExceptionHandler` | Singleton | Registered by `AddExceptionHandler`; depends only on singletons. |
+
+No singleton depends on a scoped service; ASP.NET Core checks this at startup in Development (scope validation), and the app starts cleanly.
 
 ### Assumptions
 
@@ -236,6 +263,9 @@ Errors from reading the request (before any booking rule runs) use the same shap
 | Added `GET /api/bookings/{id}` (not in the spec) | Point `Location` at a URL that doesn't exist, or at the room's schedule | A `201 Created` should give the URL of the new resource in `Location`; without this endpoint, following it would return 404. It's a few lines and is also used by the tests. | One endpoint beyond the spec. |
 | `date` declared as `DateOnly?` with `[Required]` | `[BindRequired] DateOnly` | With `[BindRequired]`, a malformed date is reported twice ("is not valid" **and** "is required"); `[Required]` validation runs only when binding succeeded, so the user gets exactly one message. | The controller has to use `date!.Value`, after the framework has already rejected a missing date. |
 | Cancel is one atomic `DELETE ... WHERE Id = @id` (`ExecuteDeleteAsync`), without the room lock | Load the entity, then remove it, under the lock | Removing a booking can only free a slot, so it can never cause a double booking; a create running at the same moment sees either state, both correct. One SQL statement, no read first. | None. |
+| CORS: one named policy whose allowed origins come from configuration (`Cors:AllowedOrigins`), limited to `GET`, `POST`, `DELETE` and the `Content-Type` header, exposing `Location` | `AllowAnyOrigin()` / `AllowAnyMethod()` / `AllowAnyHeader()` | Any website could otherwise call the API from a user's browser. Configuration means each environment (local, Docker, production) lists its own frontend without a code change. Exposing `Location` lets the frontend read the URL of a new booking. | Each new frontend URL must be added to configuration. |
+| Error responses carry CORS headers too (covered by a test) | | The browser hides the body of a cross-origin response without them, so the frontend could not show "This room is already booked" from a 409. | None. |
+| Swagger descriptions come from the code's `///` comments (`GenerateDocumentationFile`) | Separate API documentation | One source of truth; every endpoint shows its purpose and all its status codes. | Compiler warning 1591 (missing comments) is turned off so not every member needs a comment. |
 | Entities are never returned; responses go through `RoomResponse` / `BookingResponse` and one `DtoMappings` class | Return entities, or use AutoMapper | No accidental exposure of new entity fields; explicit mapping of two small types needs no library. | A few lines of hand-written mapping. |
 
 ### Known limitations
