@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RoomBooking.Api.Data;
+using RoomBooking.Api.Infrastructure.Errors;
 using RoomBooking.Api.Infrastructure.Time;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -10,13 +11,21 @@ builder.Services.AddSingleton<IClock>(new OfficeClock(TimeProvider.System, offic
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("RoomBooking")));
 
+builder.Services.AddProblemDetails(options =>
+    options.CustomizeProblemDetails = ProblemDetailsCustomization.AddTraceId);
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
-        options.JsonSerializerOptions.Converters.Add(new OfficeDateTimeJsonConverter(officeTimeZone)));
+        options.JsonSerializerOptions.Converters.Add(new OfficeDateTimeJsonConverter(officeTimeZone)))
+    .ConfigureApiBehaviorOptions(options =>
+        options.InvalidModelStateResponseFactory = InvalidModelStateResponse.Create);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
 
 await app.InitializeDatabaseAsync();
 

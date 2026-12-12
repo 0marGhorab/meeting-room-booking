@@ -44,7 +44,7 @@ backend/
 │   ├── Models/           EF Core entities (never returned by the API)
 │   ├── Dtos/             Request and response contracts
 │   ├── Exceptions/       Domain exceptions mapped to HTTP status codes
-│   └── Infrastructure/   Cross-cutting pieces (Time/: office clock and JSON converter; error handler, locking)
+│   └── Infrastructure/   Cross-cutting pieces (Time/: office clock and JSON converter; Errors/: global error handling; locking)
 └── tests/RoomBooking.Tests/   xUnit tests
 ```
 
@@ -92,7 +92,64 @@ The office is in Cairo, and every booking rule ("not in the past", "08:00 to 20:
 
 ### Error contract
 
-*To be completed.*
+Every error response is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `ProblemDetails` JSON body (`Content-Type: application/problem+json`) with a `traceId` for finding the request in the logs. The frontend shows `errors` (per field) for a 400, and `detail` for everything else.
+
+| Status | When | Body |
+|---|---|---|
+| **400** Bad Request | Invalid input: a missing field, a broken booking rule, malformed JSON, a value of the wrong type, an invalid date | `ValidationProblemDetails`: `errors` maps each field to **all** of its messages |
+| **404** Not Found | Unknown room or booking | `ProblemDetails` with a `detail` message |
+| **409** Conflict | The slot overlaps an existing booking in the same room | `ProblemDetails` with a `detail` message |
+| **500** Internal Server Error | Anything unexpected (logged on the server) | Generic `ProblemDetails`; no exception message, type or stack trace |
+
+**400: validation**
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+  "title": "One or more validation errors occurred.",
+  "status": 400,
+  "errors": {
+    "title": ["Title is required."],
+    "endTime": ["End time must be after start time."]
+  },
+  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00"
+}
+```
+
+Errors from reading the request (before any booking rule runs) use the same shape: an unparseable date gives `"startTime": ["Invalid date and time. Use ISO 8601, for example 2026-12-14T09:00."]`, a wrong type gives `"roomId": ["The value of 'roomId' is not valid."]`, and broken JSON gives `"body": ["The request body is not valid JSON."]`.
+
+**409: conflict** (404 has the same shape, e.g. `"detail": "Room 42 was not found."`)
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+  "title": "Booking conflict.",
+  "status": 409,
+  "detail": "This room is already booked for the selected time.",
+  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00"
+}
+```
+
+**500: unexpected**
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.6.1",
+  "title": "An unexpected error occurred.",
+  "status": 500,
+  "detail": "Something went wrong on our side. Please try again later.",
+  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00"
+}
+```
+
+#### Error handling decisions
+
+| Decision | Alternatives considered | Why chosen | Tradeoff |
+|---|---|---|---|
+| Services throw `ValidationException`, `NotFoundException`, `ConflictException`; one global `IExceptionHandler` maps them to status codes | Result objects (`Result<T>` / `OneOf`) returned from services and mapped in each controller | Controllers stay one line per action, and the HTTP mapping lives in one place. Easy to follow for a small API. | A common view is that *expected* outcomes (a taken slot) shouldn't be exceptions: exceptions are invisible in method signatures and slower. At this request volume the cost is irrelevant; in a larger codebase I would consider result objects so the possible failures show up in the type system. |
+| Request DTO properties are all nullable, and the service's validator reports missing fields | `[Required]` data annotations and the automatic 400 | All problems with a request (missing fields **and** rule violations) come back together in one response, in one shape, from one place. | Required-ness is not visible as attributes on the DTO; it's in the validator. |
+| Keep `[ApiController]`'s automatic 400 for errors while reading the request, with a custom `InvalidModelStateResponseFactory` | Suppress it (`SuppressModelStateInvalidFilter`) and check `ModelState` in every action or in a filter | With all-nullable properties the automatic 400 only fires when the request can't be read at all (bad JSON, wrong type, bad date). The factory reshapes it to match the validator: plain field names (`startTime`, not `$.startTime`) and no .NET type names in messages. | System.Text.Json's messages are recognised by their text to replace them, which could need adjusting on a framework upgrade (covered by tests). |
+| Entities are never returned; responses go through `RoomResponse` / `BookingResponse` and one `DtoMappings` class | Return entities, or use AutoMapper | No accidental exposure of new entity fields; explicit mapping of two small types needs no library. | A few lines of hand-written mapping. |
 
 ### Known limitations
 
