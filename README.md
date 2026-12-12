@@ -1,6 +1,6 @@
 # Meeting Room Booking
 
-A small web application that lets employees see the office meeting rooms, check a room's bookings for a given day, and book a room without clashing with an existing booking.
+A small web application that lets employees see the office meeting rooms, check a room's bookings for a given day, book a room without clashing with an existing booking, and get a suggestion for the best free room for a group.
 
 | Part | Stack | Folder |
 |---|---|---|
@@ -101,7 +101,7 @@ backend/
 
 | Decision | Alternatives considered | Why chosen | Tradeoff |
 |---|---|---|---|
-| Single API project organised by folders, plus one test project | Layered solution (Api / Application / Domain / Infrastructure projects), Clean Architecture | The domain is small (two entities, five endpoints). Folders give the same separation of concerns (thin controllers, services, data access) without the ceremony of extra projects and cross-project wiring. Easier for a reviewer to navigate. | Layer boundaries are enforced by convention, not by project references, so nothing stops a controller from using the `DbContext` directly. If the domain grew, I would split into projects. |
+| Single API project organised by folders, plus one test project | Layered solution (Api / Application / Domain / Infrastructure projects), Clean Architecture | The domain is small (two entities, six endpoints). Folders give the same separation of concerns (thin controllers, services, data access) without the ceremony of extra projects and cross-project wiring. Easier for a reviewer to navigate. | Layer boundaries are enforced by convention, not by project references, so nothing stops a controller from using the `DbContext` directly. If the domain grew, I would split into projects. |
 | Plain xUnit `Assert` | FluentAssertions | No extra dependency; FluentAssertions v8+ is under a commercial licence. | Slightly less readable assertion messages. |
 | Backend and frontend in sibling folders (`backend/`, `frontend/`) of one repository | Separate repositories, or the .NET solution at the repo root | The assessment asks for both projects in one repository; sibling folders keep each toolchain self-contained. | One extra `cd` in the run instructions. |
 | HTTP only on a fixed port (5080) in the launch profile | Default template HTTPS profile with redirection | Runs on a clean machine without trusting a dev certificate; fixed port so the Angular app knows where to call. | Not suitable for production as-is; HTTPS would be terminated by a reverse proxy there. |
@@ -323,7 +323,10 @@ Errors from reading the request (before any booking rule runs) use the same shap
 
 ### How to run
 
-**Prerequisites:** [Node.js](https://nodejs.org/) 20.19+, 22.12+ or 24+ (npm comes with it). The backend must be running on `http://localhost:5080`.
+**Prerequisites:** [Node.js](https://nodejs.org/) 20.19+, 22.12+ or 24+ (npm comes with it).
+
+1. Start the API first (see [Backend: how to run](#how-to-run)); it listens on `http://localhost:5080` and allows CORS from `http://localhost:4200`.
+2. In a second terminal:
 
 ```bash
 cd frontend/room-booking-web
@@ -331,7 +334,9 @@ npm install
 npm start
 ```
 
-Open `http://localhost:4200`.
+3. Open `http://localhost:4200`.
+
+The API address is set in `src/environments/environment.development.ts` (`npm start`) and `src/environments/environment.ts` (`npm run build`).
 
 **Run the tests** (Vitest, headless, no browser needed):
 
@@ -349,11 +354,25 @@ frontend/room-booking-web/src/
     ├── core/                  No UI: config, models, API services, utils (errors, Cairo time)
     ├── features/
     │   ├── rooms/             room-list: the rooms page
-    │   └── schedule/          room-schedule-page, booking-list, booking-form
-    └── shared/                Small reusable components (office clock, time zone warning)
+    │   ├── schedule/          room-schedule-page, booking-list (with cancel), booking-form (+ booking-rules)
+    │   └── suggestion/        room-suggestion: the floating "Find a room" widget
+    └── shared/                Small reusable components (office clock, time zone warning, error panel)
 ```
 
-Routes: `/` redirects to `/rooms`; `/rooms` lists the rooms; `/rooms/:id?date=yyyy-MM-dd` shows a room's schedule for a day with the booking form on the same page.
+Routes: `/` redirects to `/rooms`; `/rooms` lists the rooms; `/rooms/:id?date=yyyy-MM-dd` shows a room's schedule for a day with the booking form on the same page (optional `&start=HH:mm&end=HH:mm` prefill the form's times). Unknown URLs go to `/rooms`.
+
+**What the tests cover** (99 tests, `*.spec.ts` next to each file):
+
+| Area | Covered |
+|---|---|
+| `core/utils` | `toApiError` for 400 / 404 / 409 / network (0) / 500 / non-HTTP errors; `buildDateTime` never adds `Z`; Cairo time in winter and summer; zone offset differences |
+| `core/services` | Every call's URL, method, body and query params with `HttpTestingController` |
+| Rooms page | Data, loading, empty, error + Retry |
+| Schedule page and list | Loads the URL's date, default today, date change updates the URL and reloads, empty, 404 "Room not found", Retry, **stale response ignored**, prefilled times |
+| Booking form | Each rule (end <= start, over 4 h, exactly 4 h ok, outside 08:00–20:00, past start), all errors together, payload format, submit disabled in flight, 400 mapped to fields, 409 keeps values and refreshes, success resets, zone warning only when offsets differ |
+| Cancel | Nothing sent before Yes, No does nothing, confirmed cancel reloads, buttons disabled in flight, failure, 404 |
+| Clock | Cairo time shown, ticks every second, timer cleared on destroy (fake timers) |
+| Room suggestion | Open/close (button, Escape), request sent, best match + alternatives, "Book it" link with times, nothing fits, client rule checks, 400 messages, in-flight state |
 
 ### Decisions and tradeoffs
 
@@ -381,6 +400,28 @@ Routes: `/` redirects to `/rooms`; `/rooms` lists the rooms; `/rooms/:id?date=yy
 
 ### Assumptions
 
+- **Angular 21 instead of the latest major (22):** Angular 22 requires Node 22.22+, while 21 (an LTS release) runs on Node 20.19+, 22.12+ and 24+. Everything the plan asks for (standalone components, signals, `@if`/`@for`) is there.
+- **Tests run with Vitest in jsdom, not Karma in ChromeHeadless:** Vitest is what `ng new` sets up in Angular 21 (Karma is deprecated). The command is `npm test -- --watch=false`; it needs no browser.
+- **The office is Cairo, for every user.** The day picker, the form and the suggestion all use Cairo time; "today" is today in Cairo.
+- **Booked by is free text** (a name or an email); there is no authentication.
+- **The schedule reloads after every change** (create, cancel, 409) rather than patching the list locally, so it always matches the server.
+
 ### Known limitations
 
+- **The booking rules exist twice**, in `booking-rules.ts` and in the API's validator. The messages are kept identical by hand; if a rule changes on the server, the client must be updated too. The server is always the authority.
+- **The "not in the past" check uses the browser's clock**, converted to Cairo time. A wrong laptop clock can let a past time through (the server then rejects it with a 400) or block a valid one.
+- **The time zone warning compares offsets at the moment the page loads**; it doesn't update if a daylight saving change happens while the page is open.
+- **No authentication:** anyone can cancel any booking.
+- **No optimistic UI:** after booking or cancelling, the list waits for the reload.
+- **A room suggestion is a snapshot:** another user can book the room before you; the form then shows the 409.
+- The time inputs' look (12/24 hour, step arrows) depends on the browser and OS locale.
+
 ### What I would improve with more time
+
+- **Share the validation rules** with the backend, e.g. generate the client models and limits from the OpenAPI document, so they can't drift.
+- **`GET /api/time`** to sync the clock with the server, so the past check and the header clock don't depend on the laptop's clock.
+- Move `toApiError` into an **HTTP interceptor** once there are more endpoints.
+- **End-to-end tests with Playwright** against the real API (book, 409, cancel, suggestion), in a real browser.
+- **Smarter suggestions:** offer the nearest free time when no room fits, or let the user pick a floor.
+- **docker-compose** to run the API and the built frontend with one command.
+- i18n (Arabic, right-to-left) and a full accessibility audit (screen reader pass, focus management when the suggestion panel opens).

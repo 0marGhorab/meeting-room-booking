@@ -22,6 +22,7 @@ const formatter = new Intl.DateTimeFormat('en-GB', {
       font-variant-numeric: tabular-nums;
     }
     .label {
+      margin-right: 0.4em;
       opacity: 0.8;
     }
   `,
