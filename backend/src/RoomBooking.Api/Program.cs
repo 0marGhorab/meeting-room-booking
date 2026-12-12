@@ -17,6 +17,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddSingleton<IRoomLockProvider, RoomLockProvider>();
 builder.Services.AddSingleton<BookingValidator>();
 builder.Services.AddScoped<IBookingService, BookingService>();
+builder.Services.AddScoped<IRoomService, RoomService>();
 
 builder.Services.AddProblemDetails(options =>
     options.CustomizeProblemDetails = ProblemDetailsCustomization.AddTraceId);

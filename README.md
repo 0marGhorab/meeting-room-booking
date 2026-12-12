@@ -32,6 +32,30 @@ cd backend
 dotnet test
 ```
 
+The tests use no external services: unit tests run on SQLite in memory, and HTTP tests start the real API in memory (`WebApplicationFactory`) with a throwaway SQLite file and a fixed clock.
+
+### Endpoints
+
+| Method and path | Purpose | Success | Errors |
+|---|---|---|---|
+| `GET /api/rooms` | List all rooms | 200 `RoomResponse[]` | |
+| `GET /api/rooms/{id}/bookings?date=yyyy-MM-dd` | A room's bookings on one office day, ordered by start time | 200 `BookingResponse[]` (empty if none) | 400 missing or malformed `date`; 404 unknown room |
+| `POST /api/bookings` | Book a room | **201** `BookingResponse` + `Location: /api/bookings/{id}` | 400 invalid input or broken rule; 404 unknown room; 409 overlap |
+| `GET /api/bookings/{id}` | Get one booking *(not in the spec, see below)* | 200 `BookingResponse` | 404 unknown booking |
+| `DELETE /api/bookings/{id}` | Cancel a booking | **204** | 404 unknown booking |
+
+Example request:
+
+```http
+POST /api/bookings
+Content-Type: application/json
+
+{ "roomId": 1, "title": "Sprint planning", "bookedBy": "jane@example.com",
+  "startTime": "2026-12-14T10:00", "endTime": "2026-12-14T11:00" }
+```
+
+Controllers only bind the request, call one service method and return the result; status codes for errors come from the global exception handler (see [Error contract](#error-contract)). Every action declares its responses with `[ProducesResponseType]`, so Swagger shows them all.
+
 ### Project structure
 
 ```
@@ -83,6 +107,11 @@ The office is in Cairo, and every booking rule ("not in the past", "08:00 to 20:
 - **All times are Cairo office time.** See [Time handling](#time-handling).
 - **"Can't be made in the past" is read literally as `start >= now`**, with no grace period: a booking that starts one minute ago is rejected, even if it is still running. The alternative reading, "the booking must not have *ended* yet" (`end > now`, which allows booking the rest of a meeting already in progress), is a one-line change in `BookingValidator.CheckNotInPast`.
 - **Working hours are 08:00 to 20:00 every day**, weekends included; the spec doesn't mention weekends or holidays.
+- **No users or authentication**, so **any booking can be cancelled by anyone**. `bookedBy` is free text, not an identity.
+- **`date` is required** on `GET /api/rooms/{id}/bookings`. A missing or malformed date returns 400 rather than silently defaulting to today: the frontend always knows which day it is showing, and a silent default would hide client bugs (and "today" depends on whose clock).
+- **A booking with an unknown `roomId` returns 404**, with "Room {id} was not found.", the same as the schedule endpoint. Many APIs return 400 here instead, since the problem is a value inside the request body rather than the URL. I chose 404 because the request is well-formed; it refers to a resource that does not exist, and the frontend can tell this apart from a broken rule. It is only checked after the request passes validation, so a request with other errors still gets one complete 400.
+- **"Bookings on a day" means bookings that start on that day**, which is the same as bookings within that day because a booking cannot cross midnight.
+- **Cancelling deletes the booking** (hard delete). There is no history of cancelled bookings.
 - **Rooms are fixed.** Five rooms are seeded; there is no room management, as the assessment says.
 - **`CreatedAt` is set by the server** when a booking is created and is never accepted from the client.
 
@@ -204,6 +233,9 @@ Errors from reading the request (before any booking rule runs) use the same shap
 | Services throw `ValidationException`, `NotFoundException`, `ConflictException`; one global `IExceptionHandler` maps them to status codes | Result objects (`Result<T>` / `OneOf`) returned from services and mapped in each controller | Controllers stay one line per action, and the HTTP mapping lives in one place. Easy to follow for a small API. | A common view is that *expected* outcomes (a taken slot) shouldn't be exceptions: exceptions are invisible in method signatures and slower. At this request volume the cost is irrelevant; in a larger codebase I would consider result objects so the possible failures show up in the type system. |
 | Request DTO properties are all nullable, and the service's validator reports missing fields | `[Required]` data annotations and the automatic 400 | All problems with a request (missing fields **and** rule violations) come back together in one response, in one shape, from one place. | Required-ness is not visible as attributes on the DTO; it's in the validator. |
 | Keep `[ApiController]`'s automatic 400 for errors while reading the request, with a custom `InvalidModelStateResponseFactory` | Suppress it (`SuppressModelStateInvalidFilter`) and check `ModelState` in every action or in a filter | With all-nullable properties the automatic 400 only fires when the request can't be read at all (bad JSON, wrong type, bad date). The factory reshapes it to match the validator: plain field names (`startTime`, not `$.startTime`) and no .NET type names in messages. | System.Text.Json's messages are recognised by their text to replace them, which could need adjusting on a framework upgrade (covered by tests). |
+| Added `GET /api/bookings/{id}` (not in the spec) | Point `Location` at a URL that doesn't exist, or at the room's schedule | A `201 Created` should give the URL of the new resource in `Location`; without this endpoint, following it would return 404. It's a few lines and is also used by the tests. | One endpoint beyond the spec. |
+| `date` declared as `DateOnly?` with `[Required]` | `[BindRequired] DateOnly` | With `[BindRequired]`, a malformed date is reported twice ("is not valid" **and** "is required"); `[Required]` validation runs only when binding succeeded, so the user gets exactly one message. | The controller has to use `date!.Value`, after the framework has already rejected a missing date. |
+| Cancel is one atomic `DELETE ... WHERE Id = @id` (`ExecuteDeleteAsync`), without the room lock | Load the entity, then remove it, under the lock | Removing a booking can only free a slot, so it can never cause a double booking; a create running at the same moment sees either state, both correct. One SQL statement, no read first. | None. |
 | Entities are never returned; responses go through `RoomResponse` / `BookingResponse` and one `DtoMappings` class | Return entities, or use AutoMapper | No accidental exposure of new entity fields; explicit mapping of two small types needs no library. | A few lines of hand-written mapping. |
 
 ### Known limitations
@@ -222,6 +254,8 @@ Errors from reading the request (before any booking rule runs) use the same shap
 - Switch from `EnsureCreated` to EF Core migrations.
 - **Guarantee no overlap in the database itself**, e.g. move to PostgreSQL with an exclusion constraint (`EXCLUDE USING gist (room_id WITH =, tsrange(start_time, end_time) WITH &&)`), so double bookings are impossible even with several API instances or a bug in the application code.
 - **Temporary holds:** reserve a slot for a few minutes while the user fills in the form, so they don't lose it at submit time.
+- **Authentication and ownership:** know who is booking, fill `bookedBy` from the signed-in user, and only let the owner (or an admin) cancel a booking.
+- Soft-delete cancelled bookings (keep who cancelled and when) instead of deleting them.
 - A short grace period for the past rule (e.g. allow a start up to 5 minutes ago), so a user who takes a while to fill in the form isn't rejected.
 - Weekend and public holiday rules, and working hours per room, read from configuration.
 - A `GET /api/time` endpoint returning the office's current time and zone, so the frontend can show a Cairo clock and warn users whose browser is in a different zone.

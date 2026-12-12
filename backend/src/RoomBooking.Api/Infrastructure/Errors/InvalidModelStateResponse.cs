@@ -16,6 +16,7 @@ public static class InvalidModelStateResponse
     public const string BodyKey = "body";
     public const string InvalidJsonMessage = "The request body is not valid JSON.";
     public const string MissingBodyMessage = "A request body is required.";
+    public const string ProblemJsonContentType = "application/problem+json";
 
     private const string JsonRootPath = "$";
     private const string JsonPathPrefix = "$.";
@@ -36,7 +37,13 @@ public static class InvalidModelStateResponse
             problem.Errors[field] = messages;
         }
 
-        return new BadRequestObjectResult(problem) { ContentTypes = { "application/problem+json" } };
+        // A JsonResult, not an ObjectResult: a controller's [Produces("application/json")] rewrites the
+        // content type of every ObjectResult, which would turn this into plain application/json.
+        return new JsonResult(problem)
+        {
+            StatusCode = StatusCodes.Status400BadRequest,
+            ContentType = ProblemJsonContentType,
+        };
     }
 
     public static IDictionary<string, string[]> ToErrors(ModelStateDictionary modelState, IReadOnlySet<string> bodyParameterNames)

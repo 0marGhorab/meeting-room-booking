@@ -83,12 +83,13 @@ public class InvalidModelStateResponseTests
         var context = new ActionContext(httpContext, new RouteData(), new ActionDescriptor { Parameters = [] });
         context.ModelState.AddModelError("$.startTime", "Invalid date and time. Use ISO 8601, for example 2026-12-14T09:00.");
 
-        var result = Assert.IsType<BadRequestObjectResult>(InvalidModelStateResponse.Create(context));
+        var result = Assert.IsType<JsonResult>(InvalidModelStateResponse.Create(context));
 
         var problem = Assert.IsType<ValidationProblemDetails>(result.Value);
+        Assert.Equal(400, result.StatusCode);
         Assert.Equal(400, problem.Status);
         Assert.Equal(ErrorTitles.Validation, problem.Title);
         Assert.True(problem.Errors.ContainsKey("startTime"));
-        Assert.Contains("application/problem+json", result.ContentTypes);
+        Assert.Equal("application/problem+json", result.ContentType);
     }
 }

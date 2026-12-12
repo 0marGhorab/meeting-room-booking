@@ -16,6 +16,32 @@ public sealed class BookingService(
 {
     public const string OverlapMessage = "This room is already booked for the selected time.";
 
+    public async Task<BookingResponse> GetByIdAsync(int bookingId, CancellationToken cancellationToken)
+    {
+        var booking = await dbContext.Bookings
+            .AsNoTracking()
+            .SingleOrDefaultAsync(b => b.Id == bookingId, cancellationToken);
+
+        return booking?.ToResponse() ?? throw BookingNotFound(bookingId);
+    }
+
+    public async Task<IReadOnlyList<BookingResponse>> GetForRoomAndDayAsync(int roomId, DateOnly date, CancellationToken cancellationToken)
+    {
+        await EnsureRoomExistsAsync(roomId, cancellationToken);
+
+        // A booking never crosses midnight, so "on this day" means "starts on this day".
+        var dayStart = date.ToDateTime(TimeOnly.MinValue);
+        var nextDayStart = dayStart.AddDays(1);
+
+        var bookings = await dbContext.Bookings
+            .AsNoTracking()
+            .Where(b => b.RoomId == roomId && b.StartTime >= dayStart && b.StartTime < nextDayStart)
+            .OrderBy(b => b.StartTime)
+            .ToListAsync(cancellationToken);
+
+        return bookings.Select(b => b.ToResponse()).ToList();
+    }
+
     public async Task<BookingResponse> CreateAsync(CreateBookingRequest request, CancellationToken cancellationToken)
     {
         // Cheapest checks first: an invalid request never touches the database or the lock.
@@ -53,6 +79,22 @@ public sealed class BookingService(
             roomLock.Release();
         }
     }
+
+    public async Task CancelAsync(int bookingId, CancellationToken cancellationToken)
+    {
+        // One atomic DELETE. No room lock is needed: removing a booking can only free a slot, never
+        // create a double booking, and a create running at the same moment sees either state safely.
+        var deleted = await dbContext.Bookings
+            .Where(b => b.Id == bookingId)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        if (deleted == 0)
+        {
+            throw BookingNotFound(bookingId);
+        }
+    }
+
+    private static NotFoundException BookingNotFound(int bookingId) => new($"Booking {bookingId} was not found.");
 
     private async Task EnsureRoomExistsAsync(int roomId, CancellationToken cancellationToken)
     {
