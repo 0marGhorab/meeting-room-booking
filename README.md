@@ -44,7 +44,7 @@ backend/
 │   ├── Models/           EF Core entities (never returned by the API)
 │   ├── Dtos/             Request and response contracts
 │   ├── Exceptions/       Domain exceptions mapped to HTTP status codes
-│   └── Infrastructure/   Cross-cutting pieces (Time/: office clock and JSON converter; Errors/: global error handling; locking)
+│   └── Infrastructure/   Cross-cutting pieces (Time/: office clock and JSON converter; Errors/: global error handling; Locking/: per-room locks)
 └── tests/RoomBooking.Tests/   xUnit tests
 ```
 
@@ -100,7 +100,7 @@ All times are Cairo office time. The rules that need no database are checked by 
 | 3 | Same day | 09:00 → 10:00 | 23:00 → 01:00 next day | `endTime`: "Booking must start and end on the same day." |
 | 3 | Within 08:00 to 20:00 | 08:00 → 09:00, 19:00 → 20:00 | 07:30 → 08:30 (on `startTime`), 18:00 → 20:30 (on `endTime`) | "Bookings must be between 08:00 and 20:00." |
 | 4 | At most 4 hours | 09:00 → 13:00 | 09:00 → 13:01 | `endTime`: "Booking cannot be longer than 4 hours." |
-| 1 | No overlap with another booking in the same room; back-to-back allowed | | | *(Step 5)* |
+| 1 | No overlap with another booking in the same room; back-to-back allowed | existing 10:00 → 11:00: new 09:00 → 10:00, 11:00 → 12:00, or 10:00 → 11:00 in another room | 10:30 → 11:30, 09:30 → 12:00 (contains it), 10:15 → 10:45 (inside it), 10:00 → 11:00 (identical) | **409** `detail`: "This room is already booked for the selected time." |
 
 **Which checks run together.** Every *independent* error is reported in one 400, so the user can fix everything at once (e.g. a missing title, a start in the past and a 5-hour duration all come back together). A check that only makes sense when another one passes is skipped, so the user never gets a misleading second error:
 
@@ -115,6 +115,35 @@ All times are Cairo office time. The rules that need no database are checked by 
 | The validator returns a `ValidatedBooking` with non-nullable, trimmed values | Pass the nullable request on to the service | After validation the service works with values that are guaranteed present; no `!` sprinkled through the booking logic. | One more small record. |
 | Any minute is accepted; no 15/30-minute slot grid on the server | Enforce a slot grid | The spec doesn't ask for one. A grid in the time picker is a UI convenience. | A client can book odd times like 09:07 to 09:53. |
 | `bookedBy` accepts a name or an email, with no format check | Validate as email | The spec says "name or email". | No guarantee the value can be used to contact someone. |
+
+#### Rule 1: overlap check
+
+Two bookings in the same room overlap when **each one starts before the other one ends**:
+
+```csharp
+existing.RoomId == new.RoomId && existing.StartTime < new.EndTime && existing.EndTime > new.StartTime
+```
+
+This single condition covers every case: overlapping the start or the end, containing, being contained, and identical times. The comparisons are **strict** (`<`, `>`), so a booking that ends at 10:00 and one that starts at 10:00 share only an instant and do not overlap: back-to-back bookings are allowed, as the spec requires. The query runs in SQL against the `(RoomId, StartTime, EndTime)` index.
+
+**Order of checks in `BookingService.CreateAsync`:** (1) the validator, with no database access; (2) does the room exist (404); (3) take the room's lock; (4) the overlap check and the insert; (5) release the lock in `finally`. An invalid request never touches the database or the lock, and the lock is held only for the short check-and-insert step.
+
+#### Preventing double bookings under concurrency
+
+Checking for overlap and then inserting is a classic *check-then-act* race: two requests for the same slot can both run the check before either inserts, both see a free slot, and both insert. A test that removes the lock reproduces this: 10 simultaneous requests for the same slot created up to **7 bookings**. With the lock, exactly one succeeds and the other nine get a 409, every time.
+
+| Option | How it works | Why not chosen here |
+|---|---|---|
+| **Per-room `SemaphoreSlim` (chosen)** | A singleton `RoomLockProvider` holds one `SemaphoreSlim(1, 1)` per room in a `ConcurrentDictionary`; only the check-and-insert step runs under it | Chosen: simple, easy to test, and different rooms never wait for each other. |
+| Serializable transaction | The database rejects or serialises transactions that read the same range | SQLite locks the whole database for a write transaction, and retrying on conflict adds complexity; other databases behave differently. |
+| Database constraint | e.g. a PostgreSQL exclusion constraint on `(room, tsrange)`, which makes overlap impossible at the storage level | The strongest guarantee, but SQLite has no range types or exclusion constraints. It's the first thing I'd add with PostgreSQL. |
+| Optimistic concurrency | A version/row-count token per room, checked on save, retry on conflict | Needs a per-room "version" row and retry logic; more moving parts for the same result at this scale. |
+| Pessimistic row lock | `SELECT ... FOR UPDATE` on the room row | SQLite does not support row-level locks. |
+| Distributed lock | e.g. Redis or a database advisory lock | Only needed with several API instances; adds infrastructure. |
+
+**Why the lock provider must be a singleton.** The locks only work if every request for room 1 gets the *same* `SemaphoreSlim`. If `RoomLockProvider` were scoped (one per request), each request would create its own dictionary and its own semaphore, always acquire it immediately, and nothing would be serialised: the race would be back, silently. It holds no request state and does not depend on the scoped `DbContext`, so a singleton is safe.
+
+**Why `SemaphoreSlim` and not `lock`.** The critical section awaits the database (`await AnyAsync`, `await SaveChangesAsync`), and C# does not allow `await` inside a `lock` block; `SemaphoreSlim.WaitAsync` waits without blocking a thread. It is released in `finally`, so a conflict, a database error or a cancelled request never leaves a room locked (covered by tests).
 
 ### Error contract
 
@@ -181,6 +210,8 @@ Errors from reading the request (before any booking rule runs) use the same shap
 
 - The schema is created with `EnsureCreated`, so a model change needs the `roombooking.db` file deleted (no migrations).
 - SQLite file database: one writer at a time, single machine.
+- **The double-booking protection works for a single API instance only.** The per-room locks live in the process's memory; two instances behind a load balancer would each have their own locks. Scaling out needs a database constraint or a distributed lock.
+- **The lock dictionary never shrinks.** One small semaphore per room is kept for the life of the process. That's fine for a fixed set of five rooms; with thousands of dynamic rooms, entries would need to be evicted.
 - **Daylight saving time edge cases.** Egypt observes DST again since 2023 (late April to late October, UTC+3; tests cover both UTC+2 and UTC+3). Office hours 08:00 to 20:00 are far from the midnight transitions, so normal bookings are unaffected. But an input with `Z` or an offset that falls in the skipped or repeated hour is converted using the time zone rules of the machine, and the `4 hours` limit is measured in wall-clock time, not elapsed time.
 - **Time zone data comes from the operating system.** Windows and most Linux images have `Africa/Cairo`; a minimal container image would need `tzdata` installed. A missing or unknown zone stops the API at startup with a clear message, never silently falling back to the server zone.
 
@@ -189,6 +220,8 @@ Errors from reading the request (before any booking rule runs) use the same shap
 ### What I would improve with more time
 
 - Switch from `EnsureCreated` to EF Core migrations.
+- **Guarantee no overlap in the database itself**, e.g. move to PostgreSQL with an exclusion constraint (`EXCLUDE USING gist (room_id WITH =, tsrange(start_time, end_time) WITH &&)`), so double bookings are impossible even with several API instances or a bug in the application code.
+- **Temporary holds:** reserve a slot for a few minutes while the user fills in the form, so they don't lose it at submit time.
 - A short grace period for the past rule (e.g. allow a start up to 5 minutes ago), so a user who takes a while to fill in the form isn't rejected.
 - Weekend and public holiday rules, and working hours per room, read from configuration.
 - A `GET /api/time` endpoint returning the office's current time and zone, so the frontend can show a Cairo clock and warn users whose browser is in a different zone.

@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using RoomBooking.Api.Data;
 using RoomBooking.Api.Infrastructure.Errors;
+using RoomBooking.Api.Infrastructure.Locking;
 using RoomBooking.Api.Infrastructure.Time;
+using RoomBooking.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -10,6 +12,11 @@ builder.Services.AddSingleton<IClock>(new OfficeClock(TimeProvider.System, offic
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("RoomBooking")));
+
+// Singletons hold no request state and never depend on the scoped DbContext.
+builder.Services.AddSingleton<IRoomLockProvider, RoomLockProvider>();
+builder.Services.AddSingleton<BookingValidator>();
+builder.Services.AddScoped<IBookingService, BookingService>();
 
 builder.Services.AddProblemDetails(options =>
     options.CustomizeProblemDetails = ProblemDetailsCustomization.AddTraceId);
