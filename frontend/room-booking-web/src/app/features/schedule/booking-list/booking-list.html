@@ -1,4 +1,8 @@
 @let s = state();
+@if (cancelError(); as failure) {
+  <p class="cancel-error" role="alert">Could not cancel the booking: {{ failure.message }}</p>
+}
+
 @if (s.status === 'loading') {
   <p class="status" aria-live="polite">Loading bookings…</p>
 } @else if (s.status === 'error' && s.error.status === 404) {
@@ -17,6 +21,20 @@
         <span class="booking-time">{{ timeOfDay(booking.startTime) }}–{{ timeOfDay(booking.endTime) }}</span>
         <span class="booking-title">{{ booking.title }}</span>
         <span class="booking-by">{{ booking.bookedBy }}</span>
+
+        @if (confirmingId() === booking.id) {
+          <span class="confirm" role="group" [attr.aria-label]="'Cancel ' + booking.title + '?'">
+            <span>Cancel this booking?</span>
+            <button type="button" class="confirm-yes" [disabled]="cancellingId() === booking.id" (click)="confirmCancel(booking)">
+              {{ cancellingId() === booking.id ? 'Cancelling…' : 'Yes, cancel' }}
+            </button>
+            <button type="button" class="confirm-no" [disabled]="cancellingId() === booking.id" (click)="keep()">No</button>
+          </span>
+        } @else {
+          <button type="button" class="cancel" [attr.aria-label]="'Cancel ' + booking.title" (click)="askToCancel(booking)">
+            Cancel
+          </button>
+        }
       </li>
     }
   </ul>

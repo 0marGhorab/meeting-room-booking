@@ -20,7 +20,7 @@
 
 .booking {
   display: grid;
-  grid-template-columns: 7.5rem 1fr auto;
+  grid-template-columns: 7.5rem 1fr auto auto;
   align-items: center;
   gap: 0.25rem 1rem;
   padding: 0.75rem 1rem;
@@ -37,6 +37,39 @@
 .booking-by {
   color: var(--color-muted);
   font-size: 0.9rem;
+}
+
+button {
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cancel,
+.confirm-yes {
+  color: var(--color-danger);
+}
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.cancel-error {
+  padding: 0.6rem 0.75rem;
+  border-radius: 6px;
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
 }
 
 @media (max-width: 600px) {

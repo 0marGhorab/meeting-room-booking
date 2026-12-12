@@ -11,7 +11,7 @@
     </label>
   </div>
 
-  <app-booking-list [state]="bookings()" (retry)="reload()" />
+  <app-booking-list [state]="bookings()" (retry)="reload()" (changed)="reload()" />
 </section>
 
 @if (!roomNotFound()) {

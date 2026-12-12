@@ -373,6 +373,7 @@ Routes: `/` redirects to `/rooms`; `/rooms` lists the rooms; `/rooms/:id?date=yy
 | 30-minute steps on the time inputs (`step="1800"`) | A select with fixed slots | Matches how rooms are usually booked; it is a UI hint only, the server accepts any minute. | Browsers differ in how they show the step. |
 | After a **409** the form keeps the typed values, shows the server's message in a banner and asks the page to reload the schedule | Clearing the form | The user only needs to change the time; the reloaded schedule shows the conflicting booking. 400 field errors go on the matching inputs and disappear once that input is edited. | None worth noting. |
 | The submit button is disabled while the request runs | Debouncing | Prevents double bookings by double clicks (the server's per-room lock is the real guard). | None worth noting. |
+| Cancel asks "Cancel this booking? Yes / No" inline, next to the booking | `window.confirm()`; a modal dialog | Clear which booking is affected, keyboard accessible, and easy to test (a native `confirm()` blocks and must be mocked). The buttons are disabled while the request runs; on success, or a 404 because it was already gone, the schedule reloads; other failures show an error. | None worth noting. |
 | Route params bound to component inputs (`withComponentInputBinding`) | Reading `ActivatedRoute` in each component | `:id` and `?date=` arrive as signal inputs; less code, easy to test by setting inputs. | Relies on the router feature being enabled in `app.config.ts`. |
 
 ### Assumptions
