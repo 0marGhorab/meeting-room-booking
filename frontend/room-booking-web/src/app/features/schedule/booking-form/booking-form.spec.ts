@@ -14,7 +14,7 @@ describe('BookingForm', () => {
   let fixture: ComponentFixture<BookingForm>;
   let element: HTMLElement;
 
-  function render(options: { now?: string; zone?: string } = {}) {
+  function render(options: { now?: string; zone?: string; start?: string; end?: string } = {}) {
     TestBed.configureTestingModule({
       imports: [BookingForm],
       providers: [
@@ -26,6 +26,8 @@ describe('BookingForm', () => {
     fixture = TestBed.createComponent(BookingForm);
     fixture.componentRef.setInput('roomId', 2);
     fixture.componentRef.setInput('date', DAY);
+    fixture.componentRef.setInput('initialStart', options.start);
+    fixture.componentRef.setInput('initialEnd', options.end);
     fixture.detectChanges();
     element = fixture.nativeElement as HTMLElement;
   }
@@ -64,6 +66,19 @@ describe('BookingForm', () => {
 
     expect(element.querySelector('label[for="booking-start"]')?.textContent).toContain('Cairo time');
     expect(element.querySelector('label[for="booking-end"]')?.textContent).toContain('Cairo time');
+  });
+
+  it('prefills the times passed in, e.g. from a room suggestion', () => {
+    render({ start: '09:00', end: '10:30' });
+
+    expect(element.querySelector<HTMLInputElement>('#booking-start')!.value).toBe('09:00');
+    expect(element.querySelector<HTMLInputElement>('#booking-end')!.value).toBe('10:30');
+  });
+
+  it('ignores malformed prefilled times', () => {
+    render({ start: '9am', end: '<b>' });
+
+    expect(element.querySelector<HTMLInputElement>('#booking-start')!.value).toBe('');
   });
 
   it('shows required messages and keeps the button disabled for an empty form', () => {

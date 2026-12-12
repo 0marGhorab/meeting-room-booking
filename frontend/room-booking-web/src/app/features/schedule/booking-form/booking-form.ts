@@ -19,6 +19,8 @@ import {
   requiredText,
 } from './booking-rules';
 
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 type Field = 'title' | 'bookedBy' | 'startTime' | 'endTime';
 const FIELDS: readonly Field[] = ['title', 'bookedBy', 'startTime', 'endTime'];
 
@@ -44,6 +46,9 @@ export class BookingForm {
   readonly roomId = input.required<number>();
   /** The selected day, `yyyy-MM-dd`. */
   readonly date = input.required<string>();
+  /** Optional `HH:mm` times to prefill, e.g. from a room suggestion. */
+  readonly initialStart = input<string | undefined>();
+  readonly initialEnd = input<string | undefined>();
   /** A booking was created. */
   readonly created = output<Booking>();
   /** The schedule is out of date (e.g. after a 409): the page should reload it. */
@@ -75,6 +80,13 @@ export class BookingForm {
     effect(() => {
       this.validatedDate = this.date();
       this.form.updateValueAndValidity();
+    });
+
+    effect(() => {
+      const startTime = this.initialStart();
+      const endTime = this.initialEnd();
+      if (startTime && TIME_PATTERN.test(startTime)) this.form.controls.startTime.setValue(startTime);
+      if (endTime && TIME_PATTERN.test(endTime)) this.form.controls.endTime.setValue(endTime);
     });
   }
 

@@ -41,6 +41,17 @@ describe('API services', () => {
     });
   });
 
+  it('RoomService.findAvailable() calls GET /api/rooms/available with the slot and group size', () => {
+    TestBed.inject(RoomService).findAvailable('2026-12-14', '09:00', '10:30', 6).subscribe();
+
+    const request = http.expectOne((r) => r.url === 'http://api.test/api/rooms/available');
+    expect(request.request.method).toBe('GET');
+    expect(request.request.urlWithParams).toBe(
+      'http://api.test/api/rooms/available?date=2026-12-14&startTime=09:00&endTime=10:30&attendees=6',
+    );
+    request.flush([]);
+  });
+
   describe('BookingService', () => {
     it('create() POSTs the request body to /api/bookings', () => {
       const body: CreateBookingRequest = {

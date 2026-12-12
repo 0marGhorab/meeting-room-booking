@@ -69,11 +69,11 @@ export const requiredText: ValidatorFn = (control: AbstractControl<string | null
   (control.value ?? '').trim() === '' ? { required: true } : null;
 
 /** Group validator for the booking form: puts the time rule errors on `{ times: TimeErrors }`. */
-export function bookingTimesValidator(getDate: () => string, getNow: () => string): ValidatorFn {
+export function bookingTimesValidator(getDate: (group: AbstractControl) => string, getNow: () => string): ValidatorFn {
   return (group: AbstractControl): ValidationErrors | null => {
     const start: string = group.get('startTime')?.value ?? '';
     const end: string = group.get('endTime')?.value ?? '';
-    const times = checkBookingTimes(getDate(), start, end, getNow());
+    const times = checkBookingTimes(getDate(group), start, end, getNow());
     return times.startTime.length || times.endTime.length ? { times } : null;
   };
 }

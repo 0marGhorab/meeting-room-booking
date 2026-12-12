@@ -121,6 +121,13 @@ describe('RoomSchedulePage', () => {
     expect(element.textContent).not.toContain('Stale first day');
   });
 
+  it('passes ?start= and ?end= to the booking form', async () => {
+    const { element } = await open('/rooms/1?date=2026-12-14&start=09:00&end=10:30');
+
+    expect(element.querySelector<HTMLInputElement>('#booking-start')!.value).toBe('09:00');
+    expect(element.querySelector<HTMLInputElement>('#booking-end')!.value).toBe('10:30');
+  });
+
   it('falls back to "Room {id}" when the room name cannot be loaded', async () => {
     getRooms.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
 

@@ -19,4 +19,17 @@ export class RoomService {
     const params = new HttpParams().set('date', date);
     return this.http.get<Booking[]>(`${this.baseUrl}/api/rooms/${roomId}/bookings`, { params });
   }
+
+  /**
+   * Rooms free for the whole slot with at least `attendees` seats, best fit (smallest room) first.
+   * `date` is `yyyy-MM-dd`, times are Cairo office time `HH:mm`.
+   */
+  findAvailable(date: string, startTime: string, endTime: string, attendees: number): Observable<Room[]> {
+    const params = new HttpParams()
+      .set('date', date)
+      .set('startTime', startTime)
+      .set('endTime', endTime)
+      .set('attendees', attendees);
+    return this.http.get<Room[]>(`${this.baseUrl}/api/rooms/available`, { params });
+  }
 }

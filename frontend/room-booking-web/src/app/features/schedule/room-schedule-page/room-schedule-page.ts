@@ -29,6 +29,9 @@ export class RoomSchedulePage {
   readonly id = input.required<string>();
   /** Query param `?date=`; a missing or malformed value means today in Cairo. */
   readonly date = input<string | undefined>();
+  /** Optional `?start=HH:mm&end=HH:mm`, e.g. from a room suggestion: prefilled in the booking form. */
+  readonly start = input<string | undefined>();
+  readonly end = input<string | undefined>();
 
   protected readonly roomId = computed(() => Number(this.id()));
   protected readonly selectedDate = computed(() => {

@@ -1,0 +1,160 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { Subject, of, throwError } from 'rxjs';
+import { OFFICE_NOW } from '../../../core/config/clock.config';
+import { Room } from '../../../core/models/room';
+import { RoomService } from '../../../core/services/room.service';
+import { RoomSuggestion } from './room-suggestion';
+
+const aswan: Room = { id: 4, name: 'Aswan', capacity: 6, floor: 2 };
+const nile: Room = { id: 1, name: 'Nile', capacity: 8, floor: 1 };
+
+describe('RoomSuggestion', () => {
+  let findAvailable: ReturnType<typeof vi.fn>;
+  let fixture: ComponentFixture<RoomSuggestion>;
+  let element: HTMLElement;
+
+  function render() {
+    TestBed.configureTestingModule({
+      imports: [RoomSuggestion],
+      providers: [
+        provideRouter([]),
+        { provide: RoomService, useValue: { findAvailable } },
+        { provide: OFFICE_NOW, useValue: () => '2026-12-14T07:00:00' },
+      ],
+    });
+    fixture = TestBed.createComponent(RoomSuggestion);
+    fixture.detectChanges();
+    element = fixture.nativeElement as HTMLElement;
+  }
+
+  const fab = () => element.querySelector<HTMLButtonElement>('.fab')!;
+  const openPanel = () => {
+    fab().click();
+    fixture.detectChanges();
+  };
+  function type(id: string, value: string) {
+    const input = element.querySelector<HTMLInputElement>(`#${id}`)!;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  }
+  function search(start = '09:00', end = '10:00', people = '5') {
+    type('suggest-start', start);
+    type('suggest-end', end);
+    type('suggest-attendees', people);
+    element.querySelector('form')!.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+  }
+
+  beforeEach(() => {
+    findAvailable = vi.fn().mockReturnValue(of([aswan, nile]));
+  });
+
+  it('is a closed floating button until clicked', () => {
+    render();
+
+    expect(fab().getAttribute('aria-label')).toBe('Find a room');
+    expect(fab().getAttribute('aria-expanded')).toBe('false');
+    expect(element.querySelector('.panel')).toBeNull();
+
+    openPanel();
+    expect(element.querySelector('.panel')).not.toBeNull();
+    expect(fab().getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('closes with the close button and with Escape', () => {
+    render();
+    openPanel();
+    element.querySelector<HTMLButtonElement>('.close')!.click();
+    fixture.detectChanges();
+    expect(element.querySelector('.panel')).toBeNull();
+
+    openPanel();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(element.querySelector('.panel')).toBeNull();
+  });
+
+  it("defaults the day to today in Cairo and asks the API with the user's slot and group size", () => {
+    render();
+    openPanel();
+    expect(element.querySelector<HTMLInputElement>('#suggest-date')!.value).toBe('2026-12-14');
+
+    search('09:00', '10:30', '5');
+
+    expect(findAvailable).toHaveBeenCalledWith('2026-12-14', '09:00', '10:30', 5);
+  });
+
+  it('suggests the first (best fit) room and lists the others', () => {
+    render();
+    openPanel();
+    search();
+
+    expect(element.querySelector('.best .room-name')?.textContent).toBe('Aswan');
+    expect(element.querySelector('.best')?.textContent).toContain('6 people · Floor 2');
+    expect(element.querySelector('.alternatives')?.textContent).toContain('Nile');
+  });
+
+  it('links "Book it" to the room with the same day and times prefilled', () => {
+    render();
+    openPanel();
+    search('09:00', '10:30');
+
+    const link = element.querySelector<HTMLAnchorElement>('.book')!;
+    expect(link.textContent).toContain('Book it for 09:00–10:30');
+    expect(link.getAttribute('href')).toBe('/rooms/4?date=2026-12-14&start=09:00&end=10:30');
+  });
+
+  it('says so when no room fits', () => {
+    findAvailable.mockReturnValue(of([]));
+    render();
+    openPanel();
+    search('09:00', '10:00', '50');
+
+    expect(element.querySelector('.empty')?.textContent).toContain('No room is free for 50 people at that time.');
+  });
+
+  it('checks the booking rules before asking the API', () => {
+    render();
+    openPanel();
+    search('10:00', '09:00');
+
+    expect(element.querySelector('.problems')?.textContent).toContain('End time must be after start time.');
+    expect(element.querySelector<HTMLButtonElement>('.search')!.disabled).toBe(true);
+    expect(findAvailable).not.toHaveBeenCalled();
+  });
+
+  it('rejects a group size below 1', () => {
+    render();
+    openPanel();
+    search('09:00', '10:00', '0');
+
+    expect(element.querySelector('.problems')?.textContent).toContain('Number of people must be between 1 and 1000.');
+    expect(findAvailable).not.toHaveBeenCalled();
+  });
+
+  it("shows the API's rule messages from a 400", () => {
+    findAvailable.mockReturnValue(
+      throwError(
+        () => new HttpErrorResponse({ status: 400, error: { errors: { startTime: ['Booking start time cannot be in the past.'] } } }),
+      ),
+    );
+    render();
+    openPanel();
+    search();
+
+    expect(element.querySelector('[role="alert"]')?.textContent).toContain('Booking start time cannot be in the past.');
+  });
+
+  it('disables the button while searching', () => {
+    findAvailable.mockReturnValue(new Subject<Room[]>());
+    render();
+    openPanel();
+    search();
+
+    expect(element.querySelector<HTMLButtonElement>('.search')!.disabled).toBe(true);
+    expect(element.querySelector('.search')?.textContent).toContain('Searching…');
+  });
+});
