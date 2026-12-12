@@ -1,0 +1,23 @@
+@let s = state();
+@if (s.status === 'loading') {
+  <p class="status" aria-live="polite">Loading bookings…</p>
+} @else if (s.status === 'error' && s.error.status === 404) {
+  <div class="not-found" role="alert">
+    <p>Room not found. It may have been removed, or the link is wrong.</p>
+    <a routerLink="/rooms">Back to all rooms</a>
+  </div>
+} @else if (s.status === 'error') {
+  <app-error-panel [message]="s.error.message" (retry)="retry.emit()" />
+} @else if (s.data.length === 0) {
+  <p class="status empty">No bookings for this day.</p>
+} @else {
+  <ul class="booking-list">
+    @for (booking of s.data; track booking.id) {
+      <li class="booking">
+        <span class="booking-time">{{ timeOfDay(booking.startTime) }}–{{ timeOfDay(booking.endTime) }}</span>
+        <span class="booking-title">{{ booking.title }}</span>
+        <span class="booking-by">{{ booking.bookedBy }}</span>
+      </li>
+    }
+  </ul>
+}

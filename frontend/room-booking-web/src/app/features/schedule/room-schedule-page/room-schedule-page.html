@@ -1,0 +1,15 @@
+<a class="back" routerLink="/rooms">← All rooms</a>
+
+<h1>{{ roomName() ?? 'Room ' + id() }}</h1>
+
+<section class="schedule" aria-labelledby="schedule-heading">
+  <div class="schedule-header">
+    <h2 id="schedule-heading">Bookings</h2>
+    <label class="date-picker">
+      Day (Cairo)
+      <input type="date" [value]="selectedDate()" (change)="onDateChange($event)" />
+    </label>
+  </div>
+
+  <app-booking-list [state]="bookings()" (retry)="reload()" />
+</section>
