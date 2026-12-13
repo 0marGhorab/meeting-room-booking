@@ -42,6 +42,7 @@
         [date]="selectedDate()"
         [initialStart]="start()"
         [initialEnd]="end()"
+        [bookings]="dayBookings()"
         (created)="reload()"
         (refreshNeeded)="reload()"
       />

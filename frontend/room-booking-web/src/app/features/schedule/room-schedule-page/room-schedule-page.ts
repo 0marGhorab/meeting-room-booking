@@ -48,6 +48,11 @@ export class RoomSchedulePage {
   protected readonly tone = computed(() => roomTone(this.roomId()));
 
   protected readonly bookings = signal<LoadState<Booking[]>>({ status: 'loading' });
+  /** The loaded bookings (empty while loading or on error), so the form can mark taken slots. */
+  protected readonly dayBookings = computed(() => {
+    const state = this.bookings();
+    return state.status === 'loaded' ? state.data : [];
+  });
   protected readonly roomNotFound = computed(() => {
     const state = this.bookings();
     return state.status === 'error' && state.error.status === 404;

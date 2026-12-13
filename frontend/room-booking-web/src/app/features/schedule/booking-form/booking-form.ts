@@ -5,21 +5,29 @@ import { ApiError } from '../../../core/models/api-error';
 import { Booking } from '../../../core/models/booking';
 import { BookingService } from '../../../core/services/booking.service';
 import { toApiError } from '../../../core/utils/api-error';
-import { buildDateTime, formatDuration, minutesOfDay, timeOfDay } from '../../../core/utils/office-time';
+import { buildDateTime, timeOfDay } from '../../../core/utils/office-time';
 import { ZoneWarning } from '../../../shared/zone-warning/zone-warning';
 import {
   BOOKED_BY_MAX_LENGTH,
   BookingMessages,
   CLOSING_TIME,
   OPENING_TIME,
-  SLOT_MINUTES,
   TITLE_MAX_LENGTH,
   TimeErrors,
   bookingTimesValidator,
   requiredText,
+  slotEnd,
+  upcomingSlots,
 } from './booking-rules';
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** One bookable hour in the slot picker. */
+export interface Slot {
+  start: string;
+  end: string;
+  booked: boolean;
+}
 
 type Field = 'title' | 'bookedBy' | 'startTime' | 'endTime';
 const FIELDS: readonly Field[] = ['title', 'bookedBy', 'startTime', 'endTime'];
@@ -27,11 +35,14 @@ const FIELDS: readonly Field[] = ['title', 'bookedBy', 'startTime', 'endTime'];
 const REQUIRED_MESSAGES: Record<Field, string> = {
   title: BookingMessages.titleRequired,
   bookedBy: BookingMessages.bookedByRequired,
-  startTime: BookingMessages.startRequired,
-  endTime: BookingMessages.endRequired,
+  startTime: BookingMessages.slotRequired,
+  endTime: BookingMessages.slotRequired,
 };
 
-/** Books the room for the selected day. Times are entered and sent as Cairo office time. */
+/**
+ * Books the room for the selected day. The time is one fixed 1-hour slot picked from the day's
+ * remaining slots (08:00 to 19:00 starts); times are shown and sent as Cairo office time.
+ */
 @Component({
   selector: 'app-booking-form',
   imports: [ReactiveFormsModule, ZoneWarning],
@@ -49,6 +60,8 @@ export class BookingForm {
   /** Optional `HH:mm` times to prefill, e.g. from a room suggestion. */
   readonly initialStart = input<string | undefined>();
   readonly initialEnd = input<string | undefined>();
+  /** The day's bookings, so taken slots can be shown as booked. */
+  readonly bookings = input<readonly Booking[]>([]);
   /** A booking was created. */
   readonly created = output<Booking>();
   /** The schedule is out of date (e.g. after a 409): the page should reload it. */
@@ -56,7 +69,6 @@ export class BookingForm {
 
   protected readonly opening = OPENING_TIME;
   protected readonly closing = CLOSING_TIME;
-  protected readonly step = SLOT_MINUTES * 60;
 
   protected readonly form = inject(FormBuilder).nonNullable.group(
     {
@@ -83,20 +95,46 @@ export class BookingForm {
     });
 
     effect(() => {
+      // A prefilled start (e.g. from a room suggestion) picks its slot; the end always follows from it.
       const startTime = this.initialStart();
-      const endTime = this.initialEnd();
-      if (startTime && TIME_PATTERN.test(startTime)) this.form.controls.startTime.setValue(startTime);
-      if (endTime && TIME_PATTERN.test(endTime)) this.form.controls.endTime.setValue(endTime);
+      this.initialEnd();
+      if (startTime && TIME_PATTERN.test(startTime)) {
+        this.form.patchValue({ startTime, endTime: slotEnd(startTime) });
+      }
     });
   }
 
-  /** "1 h 30 min" while the chosen times make a valid range, otherwise null. */
-  protected durationLabel(): string | null {
-    const { startTime, endTime } = this.form.getRawValue();
-    if (!startTime || !endTime || this.form.hasError('times')) {
-      return null;
-    }
-    return formatDuration(minutesOfDay(endTime) - minutesOfDay(startTime));
+  /** The day's slots that have not started yet; slots taken by a booking are marked as booked. */
+  protected slots(): Slot[] {
+    const date = this.date();
+    const taken = this.bookings()
+      .filter((booking) => booking.startTime.startsWith(date))
+      .map((booking) => ({ start: timeOfDay(booking.startTime), end: timeOfDay(booking.endTime) }));
+
+    return upcomingSlots(date, this.officeNow()).map((start) => {
+      const end = slotEnd(start);
+      return { start, end, booked: taken.some((booking) => booking.start < end && booking.end > start) };
+    });
+  }
+
+  protected selectedStart(): string {
+    return this.form.controls.startTime.value;
+  }
+
+  protected pick(start: string): void {
+    this.form.patchValue({ startTime: start, endTime: slotEnd(start) });
+    this.form.controls.startTime.markAsTouched();
+    this.form.controls.endTime.markAsTouched();
+  }
+
+  /** The time messages of both fields under the slot picker, without repeats. */
+  protected slotErrors(): string[] {
+    const messages = [...this.errorsFor('startTime'), ...this.errorsFor('endTime')];
+    return messages.filter((message, index) => messages.indexOf(message) === index);
+  }
+
+  protected showSlotErrors(): boolean {
+    return this.showErrors('startTime') || this.showErrors('endTime');
   }
 
   /** Every message for a field: its own validators, the time rules and the server's 400. */

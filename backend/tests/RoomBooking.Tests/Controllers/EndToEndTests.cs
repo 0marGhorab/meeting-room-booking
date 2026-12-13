@@ -31,13 +31,13 @@ public class EndToEndTests : IDisposable
         var rooms = await _client.GetFromJsonAsync<JsonElement>("/api/rooms");
         var roomId = rooms[2].GetProperty("id").GetInt32();
 
-        var created = await PostAsync(roomId, "2026-12-14T13:00", "2026-12-14T14:30");
+        var created = await PostAsync(roomId, "2026-12-14T13:00", "2026-12-14T14:00");
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
 
         var schedule = await GetScheduleAsync(roomId, "2026-12-14");
         var booking = Assert.Single(schedule.EnumerateArray());
         Assert.Equal("2026-12-14T13:00:00", booking.GetProperty("startTime").GetString());
-        Assert.Equal("2026-12-14T14:30:00", booking.GetProperty("endTime").GetString());
+        Assert.Equal("2026-12-14T14:00:00", booking.GetProperty("endTime").GetString());
 
         var cancelled = await _client.DeleteAsync($"/api/bookings/{booking.GetProperty("id").GetInt32()}");
         Assert.Equal(HttpStatusCode.NoContent, cancelled.StatusCode);
@@ -50,10 +50,12 @@ public class EndToEndTests : IDisposable
         { "2026-12-14T10:00", "2026-12-14T10:00", EndTimeField, EndNotAfterStart },
         { "2026-12-14T11:00", "2026-12-14T10:00", EndTimeField, EndNotAfterStart },
         { "2026-12-13T10:00", "2026-12-13T11:00", StartTimeField, StartInPast },
-        { "2026-12-14T07:30", "2026-12-14T08:30", StartTimeField, OutsideWorkingHours },
-        { "2026-12-14T19:30", "2026-12-14T20:30", EndTimeField, OutsideWorkingHours },
+        { "2026-12-14T07:00", "2026-12-14T08:00", StartTimeField, OutsideWorkingHours },
+        { "2026-12-14T20:00", "2026-12-14T21:00", EndTimeField, OutsideWorkingHours },
         { "2026-12-14T19:00", "2026-12-15T09:00", EndTimeField, NotSameDay },
         { "2026-12-14T09:00", "2026-12-14T13:01", EndTimeField, TooLong },
+        { "2026-12-14T09:30", "2026-12-14T10:30", StartTimeField, StartNotOnSlot },
+        { "2026-12-14T09:00", "2026-12-14T10:30", EndTimeField, NotOneSlot },
     };
 
     [Theory]
@@ -84,7 +86,7 @@ public class EndToEndTests : IDisposable
     {
         await PostAsync(roomId: 1, "2026-12-14T10:00", "2026-12-14T11:00");
 
-        var response = await PostAsync(roomId: 1, "2026-12-14T09:30", "2026-12-14T12:00");
+        var response = await PostAsync(roomId: 1, "2026-12-14T10:00", "2026-12-14T11:00");
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();

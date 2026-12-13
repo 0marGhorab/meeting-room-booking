@@ -8,7 +8,13 @@ import { Room } from '../../../core/models/room';
 import { RoomService } from '../../../core/services/room.service';
 import { toApiError } from '../../../core/utils/api-error';
 import { roomTone } from '../../../shared/room-tone';
-import { CLOSING_TIME, OPENING_TIME, SLOT_MINUTES, TimeErrors, bookingTimesValidator } from '../../schedule/booking-form/booking-rules';
+import {
+  BookingMessages,
+  TimeErrors,
+  bookingTimesValidator,
+  slotEnd,
+  upcomingSlots,
+} from '../../schedule/booking-form/booking-rules';
 
 export const MAX_ATTENDEES = 1000;
 
@@ -23,7 +29,7 @@ interface Search {
 type Result = { search: Search; rooms: Room[] };
 
 /**
- * A floating "Find a room" button. The user enters a day, a time range and the number of people;
+ * A floating "Find a room" button. The user picks a day, a 1-hour slot and the number of people;
  * the API returns the free rooms that fit, best fit (smallest room) first, and the best one is suggested.
  */
 @Component({
@@ -38,9 +44,7 @@ export class RoomSuggestion {
   private readonly officeNow = inject(OFFICE_NOW);
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly opening = OPENING_TIME;
-  protected readonly closing = CLOSING_TIME;
-  protected readonly step = SLOT_MINUTES * 60;
+  protected readonly slotEnd = slotEnd;
   protected readonly maxAttendees = MAX_ATTENDEES;
   protected readonly tone = roomTone;
 
@@ -59,6 +63,18 @@ export class RoomSuggestion {
     { validators: bookingTimesValidator((group) => String(group.get('date')?.value ?? ''), () => this.officeNow()) },
   );
 
+  constructor() {
+    // The end always follows from the picked slot.
+    this.form.controls.startTime.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((start) => this.form.controls.endTime.setValue(start ? slotEnd(start) : ''));
+  }
+
+  /** The chosen day's slots that have not started yet (never before 08:00 or after the 19:00 slot). */
+  protected slotOptions(): string[] {
+    return upcomingSlots(this.form.controls.date.value, this.officeNow());
+  }
+
   protected toggle(): void {
     this.open.update((open) => !open);
   }
@@ -73,8 +89,7 @@ export class RoomSuggestion {
     const times = this.form.getError('times') as TimeErrors | null;
     return [
       ...(date.hasError('required') ? ['Day is required.'] : []),
-      ...(startTime.hasError('required') ? ['Start time is required.'] : []),
-      ...(endTime.hasError('required') ? ['End time is required.'] : []),
+      ...(startTime.hasError('required') || endTime.hasError('required') ? [BookingMessages.slotRequired] : []),
       ...(times?.startTime ?? []),
       ...(times?.endTime ?? []),
       ...(attendees.invalid ? [`Number of people must be between 1 and ${MAX_ATTENDEES}.`] : []),

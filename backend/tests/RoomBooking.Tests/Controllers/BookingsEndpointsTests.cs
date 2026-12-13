@@ -128,7 +128,7 @@ public class BookingsEndpointsTests : IDisposable
     {
         await PostAsync(ValidBooking());
 
-        var response = await PostAsync(ValidBooking() with { startTime = "2026-12-14T10:30", endTime = "2026-12-14T11:30" });
+        var response = await PostAsync(ValidBooking() with { title = "Same slot" });
 
         await AssertProblemAsync(response, HttpStatusCode.Conflict, BookingService.OverlapMessage);
     }

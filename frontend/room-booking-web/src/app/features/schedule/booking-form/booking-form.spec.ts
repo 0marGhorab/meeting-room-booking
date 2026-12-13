@@ -14,7 +14,7 @@ describe('BookingForm', () => {
   let fixture: ComponentFixture<BookingForm>;
   let element: HTMLElement;
 
-  function render(options: { now?: string; zone?: string; start?: string; end?: string } = {}) {
+  function render(options: { now?: string; zone?: string; start?: string; end?: string; bookings?: Booking[] } = {}) {
     TestBed.configureTestingModule({
       imports: [BookingForm],
       providers: [
@@ -28,6 +28,7 @@ describe('BookingForm', () => {
     fixture.componentRef.setInput('date', DAY);
     fixture.componentRef.setInput('initialStart', options.start);
     fixture.componentRef.setInput('initialEnd', options.end);
+    fixture.componentRef.setInput('bookings', options.bookings ?? []);
     fixture.detectChanges();
     element = fixture.nativeElement as HTMLElement;
   }
@@ -40,12 +41,31 @@ describe('BookingForm', () => {
     fixture.detectChanges();
   }
 
-  function fill(start: string, end: string, title = 'Planning', bookedBy = 'Test User') {
+  const slotButtons = () => Array.from(element.querySelectorAll<HTMLButtonElement>('button.slot'));
+  const slotStarts = () => slotButtons().map((b) => b.querySelector('.slot-time')?.textContent?.trim());
+  const slotButton = (start: string) => slotButtons().find((b) => b.querySelector('.slot-time')?.textContent?.trim() === start)!;
+  const pickedSlot = () => element.querySelector('button.slot[aria-pressed="true"] .slot-time')?.textContent?.trim();
+
+  function pick(start: string) {
+    slotButton(start).click();
+    fixture.detectChanges();
+  }
+
+  function fill(start: string, title = 'Planning', bookedBy = 'Test User') {
     type('booking-title', title);
     type('booking-by', bookedBy);
-    type('booking-start', start);
-    type('booking-end', end);
+    pick(start);
   }
+
+  const existing = (start: string, end: string): Booking => ({
+    id: 1,
+    roomId: 2,
+    title: 'Existing',
+    bookedBy: 'Someone',
+    startTime: `${DAY}T${start}:00`,
+    endTime: `${DAY}T${end}:00`,
+    createdAt: `${DAY}T06:00:00`,
+  });
 
   const errorsOf = (id: string) =>
     Array.from(element.querySelectorAll(`#${id}-errors li`)).map((li) => li.textContent?.trim());
@@ -61,87 +81,94 @@ describe('BookingForm', () => {
     create = vi.fn((request: CreateBookingRequest) => of(created(request)));
   });
 
-  it('labels the times as Cairo time', () => {
+  it('labels the slots as Cairo time', () => {
     render();
 
-    expect(element.querySelector('label[for="booking-start"]')?.textContent).toContain('Cairo time');
-    expect(element.querySelector('label[for="booking-end"]')?.textContent).toContain('Cairo time');
+    expect(element.querySelector('.slots-field legend')?.textContent).toContain('Cairo time');
   });
 
-  it('prefills the times passed in, e.g. from a room suggestion', () => {
-    render({ start: '09:00', end: '10:30' });
+  it('offers only the 1-hour slots inside working hours: 08:00 to 19:00 starts', () => {
+    render();
 
-    expect(element.querySelector<HTMLInputElement>('#booking-start')!.value).toBe('09:00');
-    expect(element.querySelector<HTMLInputElement>('#booking-end')!.value).toBe('10:30');
+    expect(slotStarts()).toEqual(['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00']);
+    expect(slotButton('19:00').textContent).toContain('to 20:00');
+  });
+
+  it('hides slots that have already started today', () => {
+    render({ now: `${DAY}T10:30:00` });
+
+    expect(slotStarts()[0]).toBe('11:00');
+    expect(slotStarts()).not.toContain('10:00');
+  });
+
+  it('says so when no slot is left on the day', () => {
+    render({ now: `${DAY}T19:05:00` });
+
+    expect(slotButtons()).toEqual([]);
+    expect(element.querySelector('.no-slots')?.textContent).toContain('No slots left on this day.');
+  });
+
+  it('marks slots taken by a booking as booked and does not let them be picked', () => {
+    // 12:30–13:30 is an older booking off the grid: it blocks both slots it touches.
+    render({ bookings: [existing('10:00', '11:00'), existing('12:30', '13:30')] });
+
+    const booked = slotButtons().filter((b) => b.disabled).map((b) => b.querySelector('.slot-time')?.textContent?.trim());
+    expect(booked).toEqual(['10:00', '12:00', '13:00']);
+    expect(slotButton('10:00').textContent).toContain('Booked');
+    expect(slotButton('11:00').disabled).toBe(false);
+  });
+
+  it('picking a slot selects it and sets the end one hour later', () => {
+    render();
+    pick('14:00');
+
+    expect(pickedSlot()).toBe('14:00');
+    expect(element.querySelector('.duration-pill')?.textContent).toContain('14:00–15:00');
+  });
+
+  it('prefills the slot passed in, e.g. from a room suggestion', () => {
+    render({ start: '09:00', end: '10:00' });
+
+    expect(pickedSlot()).toBe('09:00');
+    expect(element.querySelector('.duration-pill')?.textContent).toContain('09:00–10:00');
   });
 
   it('ignores malformed prefilled times', () => {
     render({ start: '9am', end: '<b>' });
 
-    expect(element.querySelector<HTMLInputElement>('#booking-start')!.value).toBe('');
+    expect(pickedSlot()).toBeUndefined();
+  });
+
+  it('explains a prefilled time that is not a valid slot', () => {
+    render({ now: `${DAY}T10:30:00`, start: '09:30', end: '10:30' });
+    submit();
+
+    expect(errorsOf('booking-slot')).toEqual([BookingMessages.inPast, BookingMessages.startNotOnSlot]);
+    expect(submitButton().disabled).toBe(true);
   });
 
   it('shows required messages and keeps the button disabled for an empty form', () => {
     render();
     type('booking-title', '   ');
     type('booking-title', '');
+    submit();
 
     expect(errorsOf('booking-title')).toEqual([BookingMessages.titleRequired]);
+    expect(errorsOf('booking-slot')).toEqual([BookingMessages.slotRequired]);
     expect(submitButton().disabled).toBe(true);
-  });
-
-  it('rejects an end time that is not after the start time', () => {
-    render();
-    fill('10:00', '10:00');
-
-    expect(errorsOf('booking-end')).toEqual([BookingMessages.endNotAfterStart]);
-    expect(submitButton().disabled).toBe(true);
-  });
-
-  it('rejects a booking over 4 hours but accepts exactly 4 hours', () => {
-    render();
-    fill('09:00', '13:30');
-    expect(errorsOf('booking-end')).toEqual([BookingMessages.tooLong]);
-
-    type('booking-end', '13:00');
-    expect(errorsOf('booking-end')).toEqual([]);
-    expect(submitButton().disabled).toBe(false);
-  });
-
-  it('rejects times outside 08:00 to 20:00', () => {
-    render();
-    fill('07:30', '20:30');
-
-    expect(errorsOf('booking-start')).toEqual([BookingMessages.outsideHours]);
-    expect(errorsOf('booking-end')).toContain(BookingMessages.outsideHours);
-  });
-
-  it('rejects a start in the past using the current Cairo time', () => {
-    render({ now: `${DAY}T11:15:00` });
-    fill('11:00', '12:00');
-
-    expect(errorsOf('booking-start')).toEqual([BookingMessages.inPast]);
-  });
-
-  it('shows all errors of a field together, not only the first', () => {
-    render({ now: `${DAY}T07:30:00` });
-    fill('07:00', '21:00');
-
-    expect(errorsOf('booking-start')).toEqual([BookingMessages.inPast, BookingMessages.outsideHours]);
-    expect(errorsOf('booking-end')).toEqual([BookingMessages.outsideHours, BookingMessages.tooLong]);
   });
 
   it('sends Cairo times as plain strings, without Z or an offset', () => {
     render();
-    fill('09:30', '10:30', 'Retro', 'Test User');
+    fill('09:00', 'Retro', 'Test User');
     submit();
 
     expect(create).toHaveBeenCalledWith({
       roomId: 2,
       title: 'Retro',
       bookedBy: 'Test User',
-      startTime: '2026-12-14T09:30:00',
-      endTime: '2026-12-14T10:30:00',
+      startTime: '2026-12-14T09:00:00',
+      endTime: '2026-12-14T10:00:00',
     });
     const body = create.mock.calls[0][0] as CreateBookingRequest;
     expect(body.startTime).not.toContain('Z');
@@ -152,7 +179,7 @@ describe('BookingForm', () => {
     const response = new Subject<Booking>();
     create.mockReturnValue(response);
     render();
-    fill('09:00', '10:00');
+    fill('09:00');
     submit();
 
     expect(submitButton().disabled).toBe(true);
@@ -166,7 +193,7 @@ describe('BookingForm', () => {
     render();
     const onCreated = vi.fn();
     fixture.componentInstance.created.subscribe(onCreated);
-    fill('09:00', '10:00', 'Standup');
+    fill('09:00', 'Standup');
     submit();
 
     expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 10, title: 'Standup' }));
@@ -186,10 +213,10 @@ describe('BookingForm', () => {
       ),
     );
     render();
-    fill('09:00', '10:00');
+    fill('09:00');
     submit();
 
-    expect(errorsOf('booking-start')).toEqual(['Booking start time cannot be in the past.']);
+    expect(errorsOf('booking-slot')).toEqual(['Booking start time cannot be in the past.']);
     expect(errorsOf('booking-title')).toEqual(['Title is too odd.']);
     expect(element.querySelector('.banner-error')?.textContent).toContain('Please correct the highlighted fields.');
 
@@ -207,12 +234,12 @@ describe('BookingForm', () => {
     const onCreated = vi.fn();
     fixture.componentInstance.refreshNeeded.subscribe(onRefresh);
     fixture.componentInstance.created.subscribe(onCreated);
-    fill('09:00', '10:00', 'Planning');
+    fill('09:00', 'Planning');
     submit();
 
     expect(element.querySelector('[role="alert"]')?.textContent).toContain('This room is already booked for the selected time.');
     expect(element.querySelector<HTMLInputElement>('#booking-title')!.value).toBe('Planning');
-    expect(element.querySelector<HTMLInputElement>('#booking-start')!.value).toBe('09:00');
+    expect(pickedSlot()).toBe('09:00');
     expect(onRefresh).toHaveBeenCalledOnce();
     expect(onCreated).not.toHaveBeenCalled();
     expect(submitButton().disabled).toBe(false);
@@ -221,7 +248,7 @@ describe('BookingForm', () => {
   it('shows a friendly message when the server cannot be reached', () => {
     create.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
     render();
-    fill('09:00', '10:00');
+    fill('09:00');
     submit();
 
     expect(element.querySelector('.banner-error')?.textContent).toContain('Cannot reach the server');

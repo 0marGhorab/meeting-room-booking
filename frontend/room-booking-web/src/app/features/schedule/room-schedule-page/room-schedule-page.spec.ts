@@ -136,11 +136,20 @@ describe('RoomSchedulePage', () => {
     expect(element.textContent).not.toContain('Stale first day');
   });
 
-  it('passes ?start= and ?end= to the booking form', async () => {
-    const { element } = await open('/rooms/1?date=2026-12-14&start=09:00&end=10:30');
+  it('passes ?start= to the booking form, which picks that slot', async () => {
+    const { element } = await open('/rooms/1?date=2026-12-14&start=09:00&end=10:00');
 
-    expect(element.querySelector<HTMLInputElement>('#booking-start')!.value).toBe('09:00');
-    expect(element.querySelector<HTMLInputElement>('#booking-end')!.value).toBe('10:30');
+    expect(element.querySelector('button.slot[aria-pressed="true"] .slot-time')?.textContent?.trim()).toBe('09:00');
+  });
+
+  it("passes the day's bookings to the form so taken slots show as booked", async () => {
+    getBookings.mockReturnValue(of([booking(1, '09:00', '10:00', 'Standup')]));
+    const { element } = await open('/rooms/1?date=2026-12-14');
+
+    const taken = Array.from(element.querySelectorAll<HTMLButtonElement>('button.slot:disabled')).map((b) =>
+      b.querySelector('.slot-time')?.textContent?.trim(),
+    );
+    expect(taken).toEqual(['09:00']);
   });
 
   it('falls back to "Room {id}" when the room name cannot be loaded', async () => {

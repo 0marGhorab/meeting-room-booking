@@ -7,7 +7,8 @@ import { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
 export const OPENING_TIME = '08:00';
 export const CLOSING_TIME = '20:00';
 export const MAX_DURATION_MINUTES = 4 * 60;
-export const SLOT_MINUTES = 30;
+/** Bookings are fixed slots of this length that start on the hour. */
+export const SLOT_MINUTES = 60;
 export const TITLE_MAX_LENGTH = 100;
 export const BOOKED_BY_MAX_LENGTH = 254;
 
@@ -22,6 +23,9 @@ export const BookingMessages = {
   tooLong: 'Booking cannot be longer than 4 hours.',
   inPast: 'Booking start time cannot be in the past.',
   outsideHours: `Bookings must be between ${OPENING_TIME} and ${CLOSING_TIME}.`,
+  startNotOnSlot: 'Start time must be on the hour, e.g. 09:00.',
+  notOneSlot: 'Booking must be exactly 1 hour long.',
+  slotRequired: 'Pick a time slot.',
 } as const;
 
 export interface TimeErrors {
@@ -30,11 +34,30 @@ export interface TimeErrors {
 }
 
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+const pad = (n: number) => String(n).padStart(2, '0');
+const toTime = (total: number) => `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+
+/** The end (`HH:mm`) of the slot that starts at `start`. */
+export function slotEnd(start: string): string {
+  return toTime(minutes(start) + SLOT_MINUTES);
+}
+
+/** Every slot start of a working day: 08:00, 09:00, ..., 19:00 (the last slot ends at closing time). */
+export const SLOT_STARTS: readonly string[] = Array.from(
+  { length: (minutes(CLOSING_TIME) - minutes(OPENING_TIME)) / SLOT_MINUTES },
+  (_, i) => toTime(minutes(OPENING_TIME) + i * SLOT_MINUTES),
+);
+
+/** The slots of `date` that have not started yet at `now` (`yyyy-MM-ddTHH:mm:ss`, Cairo time). */
+export function upcomingSlots(date: string, now: string): string[] {
+  return SLOT_STARTS.filter((start) => `${date}T${start}:00` >= now);
+}
 
 /**
  * Every rule broken by a start/end pair (`HH:mm`) on `date` (`yyyy-MM-dd`), given the current
  * Cairo time `now` (`yyyy-MM-ddTHH:mm:ss`). Like the API it reports all problems at once, and
- * skips a rule that only makes sense once another one passes (no duration check if end <= start).
+ * skips a rule that only makes sense once another one passes (no duration check if end <= start,
+ * no "not one slot" message for a booking that is already too long).
  */
 export function checkBookingTimes(date: string, start: string, end: string, now: string): TimeErrors {
   const errors: TimeErrors = { startTime: [], endTime: [] };
@@ -42,6 +65,9 @@ export function checkBookingTimes(date: string, start: string, end: string, now:
   if (start) {
     if (`${date}T${start}:00` < now) {
       errors.startTime.push(BookingMessages.inPast);
+    }
+    if (minutes(start) % SLOT_MINUTES !== 0) {
+      errors.startTime.push(BookingMessages.startNotOnSlot);
     }
     if (start < OPENING_TIME || start >= CLOSING_TIME) {
       errors.startTime.push(BookingMessages.outsideHours);
@@ -58,6 +84,8 @@ export function checkBookingTimes(date: string, start: string, end: string, now:
       errors.endTime.push(BookingMessages.endNotAfterStart);
     } else if (duration > MAX_DURATION_MINUTES) {
       errors.endTime.push(BookingMessages.tooLong);
+    } else if (duration !== SLOT_MINUTES) {
+      errors.endTime.push(BookingMessages.notOneSlot);
     }
   }
 

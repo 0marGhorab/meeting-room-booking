@@ -49,11 +49,14 @@ public class BookingServiceTests : IDisposable
 
     // ---- Rule 1: overlap ----------------------------------------------------------------------
 
+    // New bookings are one-hour slots, but the overlap check stays general: rows already in the
+    // database (or added outside the API) can have any length, so seeded bookings vary here.
+
     [Theory]
     [InlineData("09:00", "10:00")] // ends exactly when the existing one starts
     [InlineData("11:00", "12:00")] // starts exactly when the existing one ends
-    [InlineData("08:00", "09:30")] // entirely before
-    [InlineData("11:30", "12:00")] // entirely after
+    [InlineData("08:00", "09:00")] // entirely before
+    [InlineData("12:00", "13:00")] // entirely after
     public async Task NonOverlappingSlot_IsAllowed(string start, string end)
     {
         await SeedBookingAsync(roomId: 1, "10:00", "11:00");
@@ -65,19 +68,19 @@ public class BookingServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("10:30", "11:30")] // overlaps the end
-    [InlineData("09:30", "10:30")] // overlaps the start
-    [InlineData("09:30", "12:00")] // contains the existing booking
-    [InlineData("10:15", "10:45")] // fully inside the existing booking
     [InlineData("10:00", "11:00")] // identical times
+    [InlineData("10:30", "11:30")] // new slot overlaps the start of the existing booking
+    [InlineData("09:30", "10:30")] // new slot overlaps the end of the existing booking
+    [InlineData("10:15", "10:45")] // new slot contains the existing booking
+    [InlineData("09:00", "12:00")] // new slot is inside the existing booking
     [InlineData("10:59", "11:30")] // overlaps by one minute
-    public async Task OverlappingSlot_IsRejectedWithConflict(string start, string end)
+    public async Task OverlappingSlot_IsRejectedWithConflict(string existingStart, string existingEnd)
     {
-        await SeedBookingAsync(roomId: 1, "10:00", "11:00");
+        await SeedBookingAsync(roomId: 1, existingStart, existingEnd);
         await using var context = _database.CreateContext();
 
         var exception = await Assert.ThrowsAsync<ConflictException>(
-            () => CreateService(context).CreateAsync(Request(1, start, end), CancellationToken.None));
+            () => CreateService(context).CreateAsync(Request(1, "10:00", "11:00"), CancellationToken.None));
 
         Assert.Equal(BookingService.OverlapMessage, exception.Message);
         Assert.Equal(1, await context.Bookings.CountAsync());

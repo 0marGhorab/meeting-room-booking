@@ -93,7 +93,7 @@ public class RoomsEndpointsTests : IDisposable
         await CreateBookingAsync(roomId: 4, "2026-12-14T09:00", "2026-12-14T10:00");
 
         var rooms = await _client.GetFromJsonAsync<List<RoomResponse>>(
-            "/api/rooms/available?date=2026-12-14&startTime=09:30&endTime=10:30&attendees=5");
+            "/api/rooms/available?date=2026-12-14&startTime=09:00&endTime=10:00&attendees=5");
 
         Assert.NotNull(rooms);
         Assert.Equal([1, 2, 5], rooms.Select(r => r.Id));
@@ -143,10 +143,11 @@ public class RoomsEndpointsTests : IDisposable
     [Fact]
     public async Task GetAvailable_SlotBreakingTheRules_Returns400_WithTheBookingMessages()
     {
-        var response = await _client.GetAsync("/api/rooms/available?date=2026-12-14&startTime=19:00&endTime=21:00&attendees=2");
+        var response = await _client.GetAsync("/api/rooms/available?date=2026-12-14&startTime=19:30&endTime=21:00&attendees=2");
 
         var errors = await ReadValidationErrorsAsync(response);
-        Assert.Equal(["Bookings must be between 08:00 and 20:00."], errors["endTime"]);
+        Assert.Equal(["Start time must be on the hour, e.g. 09:00."], errors["startTime"]);
+        Assert.Equal(["Booking must be exactly 1 hour long.", "Bookings must be between 08:00 and 20:00."], errors["endTime"]);
     }
 
     private sealed class OrderOf(params string[] order) : IComparer<string>

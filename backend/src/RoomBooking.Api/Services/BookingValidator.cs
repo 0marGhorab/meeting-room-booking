@@ -36,8 +36,8 @@ public sealed class BookingValidator(IClock clock)
     }
 
     /// <summary>
-    /// Checks only the time rules (not in the past, end after start, same day, at most 4 hours, working
-    /// hours) for a slot that is not a booking yet, e.g. when searching for a free room.
+    /// Checks only the time rules (not in the past, end after start, same day, at most 4 hours, one-hour
+    /// slot, working hours) for a slot that is not a booking yet, e.g. when searching for a free room.
     /// </summary>
     /// <exception cref="ValidationException">One or more rules are broken; errors are keyed startTime / endTime.</exception>
     public void ValidateSlot(DateTime start, DateTime end)
@@ -56,6 +56,7 @@ public sealed class BookingValidator(IClock clock)
         if (start is { } startTime)
         {
             CheckNotInPast(startTime, errors);
+            CheckOnSlotBoundary(startTime, errors);
 
             if (end is { } endTime)
             {
@@ -85,6 +86,12 @@ public sealed class BookingValidator(IClock clock)
         if (start < clock.OfficeNow) errors.Add(StartTimeField, StartInPast);
     }
 
+    private static void CheckOnSlotBoundary(DateTime start, ValidationErrors errors)
+    {
+        // Slots start on the hour: 08:00, 09:00, ... (seconds and milliseconds must be zero too).
+        if (start.TimeOfDay.Ticks % BookingRules.SlotLength.Ticks != 0) errors.Add(StartTimeField, StartNotOnSlot);
+    }
+
     private static void CheckTimeRange(DateTime start, DateTime end, ValidationErrors errors)
     {
         var endIsAfterStart = end > start;
@@ -94,7 +101,15 @@ public sealed class BookingValidator(IClock clock)
         if (!isSameDay) errors.Add(EndTimeField, NotSameDay);
 
         // Only meaningful for a positive duration; a negative one is already reported above.
-        if (endIsAfterStart && end - start > BookingRules.MaxDuration) errors.Add(EndTimeField, TooLong);
+        var tooLong = endIsAfterStart && end - start > BookingRules.MaxDuration;
+        if (tooLong) errors.Add(EndTimeField, TooLong);
+
+        // Fixed one-hour slots. Only checked when the range is otherwise sensible, so "5 hours" is
+        // reported as too long rather than also as "not one slot".
+        if (endIsAfterStart && isSameDay && !tooLong && end - start != BookingRules.SlotLength)
+        {
+            errors.Add(EndTimeField, NotOneSlot);
+        }
 
         // Only meaningful within one day; "23:00 to 01:00 next day" is a same-day problem, not a working-hours one.
         if (isSameDay)

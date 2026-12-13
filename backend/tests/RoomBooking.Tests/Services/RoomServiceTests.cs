@@ -48,9 +48,9 @@ public class RoomServiceTests : IDisposable
     [Fact]
     public async Task FindAvailable_LeavesOutRoomsWithAnOverlappingBooking()
     {
-        await AddBookingAsync(roomId: 4, "09:00", "10:00");
+        await AddBookingAsync(roomId: 4, "09:30", "10:30");
 
-        var rooms = await FindAsync("09:30", "10:30", attendees: 5);
+        var rooms = await FindAsync("09:00", "10:00", attendees: 5);
 
         Assert.Equal([1, 2, 5], rooms.Select(r => r.Id));
     }
@@ -87,7 +87,7 @@ public class RoomServiceTests : IDisposable
     {
         await AddBookingAsync(roomId: 5, "09:00", "11:00");
 
-        Assert.Empty(await FindAsync("10:00", "10:30", attendees: 15));
+        Assert.Empty(await FindAsync("10:00", "11:00", attendees: 15));
     }
 
     [Fact]

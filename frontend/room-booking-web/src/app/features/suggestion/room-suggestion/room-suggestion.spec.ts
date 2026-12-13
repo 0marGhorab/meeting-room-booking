@@ -12,6 +12,7 @@ const nile: Room = { id: 1, name: 'Nile', capacity: 8, floor: 1 };
 
 describe('RoomSuggestion', () => {
   let findAvailable: ReturnType<typeof vi.fn>;
+  let now: string;
   let fixture: ComponentFixture<RoomSuggestion>;
   let element: HTMLElement;
 
@@ -21,7 +22,7 @@ describe('RoomSuggestion', () => {
       providers: [
         provideRouter([]),
         { provide: RoomService, useValue: { findAvailable } },
-        { provide: OFFICE_NOW, useValue: () => '2026-12-14T07:00:00' },
+        { provide: OFFICE_NOW, useValue: () => now },
       ],
     });
     fixture = TestBed.createComponent(RoomSuggestion);
@@ -40,15 +41,23 @@ describe('RoomSuggestion', () => {
     input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
   }
-  function search(start = '09:00', end = '10:00', people = '5') {
-    type('suggest-start', start);
-    type('suggest-end', end);
+  const slotOptions = () =>
+    Array.from(element.querySelectorAll<HTMLOptionElement>('#suggest-slot option')).filter((o) => o.value).map((o) => o.textContent?.trim());
+  function chooseSlot(start: string) {
+    const select = element.querySelector<HTMLSelectElement>('#suggest-slot')!;
+    select.value = start;
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  }
+  function search(start = '09:00', people = '5') {
+    if (start) chooseSlot(start);
     type('suggest-attendees', people);
     element.querySelector('form')!.dispatchEvent(new Event('submit'));
     fixture.detectChanges();
   }
 
   beforeEach(() => {
+    now = '2026-12-14T07:00:00';
     findAvailable = vi.fn().mockReturnValue(of([aswan, nile]));
   });
 
@@ -82,9 +91,9 @@ describe('RoomSuggestion', () => {
     openPanel();
     expect(element.querySelector<HTMLInputElement>('#suggest-date')!.value).toBe('2026-12-14');
 
-    search('09:00', '10:30', '5');
+    search('09:00', '5');
 
-    expect(findAvailable).toHaveBeenCalledWith('2026-12-14', '09:00', '10:30', 5);
+    expect(findAvailable).toHaveBeenCalledWith('2026-12-14', '09:00', '10:00', 5);
   });
 
   it('suggests the first (best fit) room and lists the others', () => {
@@ -100,28 +109,51 @@ describe('RoomSuggestion', () => {
   it('links "Book it" to the room with the same day and times prefilled', () => {
     render();
     openPanel();
-    search('09:00', '10:30');
+    search('15:00');
 
     const link = element.querySelector<HTMLAnchorElement>('.book')!;
-    expect(link.textContent).toContain('Book it for 09:00–10:30');
-    expect(link.getAttribute('href')).toBe('/rooms/4?date=2026-12-14&start=09:00&end=10:30');
+    expect(link.textContent).toContain('Book it for 15:00–16:00');
+    expect(link.getAttribute('href')).toBe('/rooms/4?date=2026-12-14&start=15:00&end=16:00');
   });
 
   it('says so when no room fits', () => {
     findAvailable.mockReturnValue(of([]));
     render();
     openPanel();
-    search('09:00', '10:00', '50');
+    search('09:00', '50');
 
     expect(element.querySelector('.empty')?.textContent).toContain('No room is free for 50 people at that time.');
   });
 
-  it('checks the booking rules before asking the API', () => {
+  it('offers only the 1-hour slots inside working hours: 08:00 to 19:00 starts', () => {
     render();
     openPanel();
-    search('10:00', '09:00');
 
-    expect(element.querySelector('.problems')?.textContent).toContain('End time must be after start time.');
+    expect(slotOptions()).toHaveLength(12);
+    expect(slotOptions()[0]).toBe('08:00 – 09:00');
+    expect(slotOptions()[11]).toBe('19:00 – 20:00');
+  });
+
+  it('leaves out slots that have already started on the chosen day', () => {
+    now = '2026-12-14T16:20:00';
+    render();
+    openPanel();
+    expect(slotOptions()).toEqual(['17:00 – 18:00', '18:00 – 19:00', '19:00 – 20:00']);
+
+    type('suggest-date', '2026-12-15');
+    expect(slotOptions()).toHaveLength(12);
+
+    type('suggest-date', '2026-12-13');
+    expect(slotOptions()).toEqual([]);
+    expect(element.querySelector('#suggest-slot option')?.textContent).toContain('No slots left on this day');
+  });
+
+  it('asks for a slot before asking the API', () => {
+    render();
+    openPanel();
+    search('');
+
+    expect(element.querySelector('.problems')?.textContent).toContain('Pick a time slot.');
     expect(element.querySelector<HTMLButtonElement>('.search')!.disabled).toBe(true);
     expect(findAvailable).not.toHaveBeenCalled();
   });
@@ -129,7 +161,7 @@ describe('RoomSuggestion', () => {
   it('rejects a group size below 1', () => {
     render();
     openPanel();
-    search('09:00', '10:00', '0');
+    search('09:00', '0');
 
     expect(element.querySelector('.problems')?.textContent).toContain('Number of people must be between 1 and 1000.');
     expect(findAvailable).not.toHaveBeenCalled();

@@ -27,4 +27,6 @@ public static class BookingErrors
     public const string StartInPast = "Booking start time cannot be in the past.";
     public static readonly string OutsideWorkingHours =
         $"Bookings must be between {BookingRules.OpeningTime:HH\\:mm} and {BookingRules.ClosingTime:HH\\:mm}.";
+    public const string StartNotOnSlot = "Start time must be on the hour, e.g. 09:00.";
+    public const string NotOneSlot = "Booking must be exactly 1 hour long.";
 }

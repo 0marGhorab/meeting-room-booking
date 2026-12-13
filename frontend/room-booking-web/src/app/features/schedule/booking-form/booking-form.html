@@ -27,36 +27,44 @@
     </ul>
   </div>
 
-  <div class="field">
-    <label for="booking-start">Start <span class="label-note">· Cairo time</span></label>
-    <input id="booking-start" type="time" formControlName="startTime" [min]="opening" [max]="closing" [step]="step"
-           [attr.aria-invalid]="showErrors('startTime')" aria-describedby="booking-start-errors" />
-    <ul id="booking-start-errors" class="field-errors">
-      @if (showErrors('startTime')) {
-        @for (message of errorsFor('startTime'); track message) {
+  <fieldset class="field full slots-field" aria-describedby="booking-slot-errors">
+    <legend>Time slot <span class="label-note">· Cairo time · 1 hour</span></legend>
+    @let picked = selectedStart();
+    @let daySlots = slots();
+    @if (daySlots.length) {
+      <div class="slots">
+        @for (slot of daySlots; track slot.start) {
+          <button
+            type="button"
+            class="slot"
+            [class.is-selected]="slot.start === picked"
+            [class.is-booked]="slot.booked"
+            [disabled]="slot.booked"
+            [attr.aria-pressed]="slot.start === picked"
+            [attr.aria-label]="slot.start + ' to ' + slot.end + (slot.booked ? ', booked' : '')"
+            (click)="pick(slot.start)"
+          >
+            <span class="slot-time">{{ slot.start }}</span>
+            <span class="slot-note">{{ slot.booked ? 'Booked' : 'to ' + slot.end }}</span>
+          </button>
+        }
+      </div>
+    } @else {
+      <p class="no-slots">No slots left on this day. Pick another day.</p>
+    }
+    <ul id="booking-slot-errors" class="field-errors">
+      @if (showSlotErrors()) {
+        @for (message of slotErrors(); track message) {
           <li>{{ message }}</li>
         }
       }
     </ul>
-  </div>
-
-  <div class="field">
-    <label for="booking-end">End <span class="label-note">· Cairo time</span></label>
-    <input id="booking-end" type="time" formControlName="endTime" [min]="opening" [max]="closing" [step]="step"
-           [attr.aria-invalid]="showErrors('endTime')" aria-describedby="booking-end-errors" />
-    <ul id="booking-end-errors" class="field-errors">
-      @if (showErrors('endTime')) {
-        @for (message of errorsFor('endTime'); track message) {
-          <li>{{ message }}</li>
-        }
-      }
-    </ul>
-  </div>
+  </fieldset>
 
   <div class="summary full">
-    <span class="hint">Open {{ opening }}–{{ closing }} · max 4 hours</span>
-    @if (durationLabel(); as duration) {
-      <span class="duration-pill">{{ duration }}</span>
+    <span class="hint">Open {{ opening }}–{{ closing }} · 1-hour slots</span>
+    @if (picked) {
+      <span class="duration-pill">{{ picked }}–{{ form.controls.endTime.value }}</span>
     }
   </div>
 

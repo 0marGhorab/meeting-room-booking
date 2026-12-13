@@ -13,15 +13,15 @@
         <label for="suggest-date">Day</label>
         <input id="suggest-date" type="date" formControlName="date" />
       </div>
-      <div class="row two">
-        <div>
-          <label for="suggest-start">From <span class="label-note">· Cairo</span></label>
-          <input id="suggest-start" type="time" formControlName="startTime" [min]="opening" [max]="closing" [step]="step" />
-        </div>
-        <div>
-          <label for="suggest-end">To <span class="label-note">· Cairo</span></label>
-          <input id="suggest-end" type="time" formControlName="endTime" [min]="opening" [max]="closing" [step]="step" />
-        </div>
+      <div class="row">
+        <label for="suggest-slot">Time slot <span class="label-note">· Cairo · 1 hour</span></label>
+        @let options = slotOptions();
+        <select id="suggest-slot" formControlName="startTime">
+          <option value="" disabled>{{ options.length ? 'Pick a slot' : 'No slots left on this day' }}</option>
+          @for (slot of options; track slot) {
+            <option [value]="slot">{{ slot }} – {{ slotEnd(slot) }}</option>
+          }
+        </select>
       </div>
       <div class="row">
         <label for="suggest-attendees">Number of people</label>
