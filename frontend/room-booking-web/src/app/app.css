@@ -81,4 +81,8 @@
   .hours-chip {
     display: none;
   }
+
+  .app-main {
+    padding: 1.25rem 0.9rem 7rem;
+  }
 }

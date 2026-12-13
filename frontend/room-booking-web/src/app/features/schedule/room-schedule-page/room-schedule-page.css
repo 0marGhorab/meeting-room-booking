@@ -65,18 +65,22 @@
 
 .day-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
+  min-width: 0;
 }
 
 .day-nav input {
   width: auto;
+  min-width: 0;
   padding: 0.45rem 0.6rem;
 }
 
 @media (max-width: 900px) {
+  /* minmax(0, …): a plain 1fr can't shrink below its content, which made the page wider than a phone. */
   .layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .booking-section {
@@ -92,5 +96,23 @@
 
   .panel {
     padding: 1.1rem;
+  }
+
+  .schedule-header {
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+
+  /* Date row takes the full width: arrows at the ends, the date input fills the middle. */
+  .day-nav {
+    width: 100%;
+  }
+
+  .day-nav input {
+    flex: 1;
+  }
+
+  .day-nav .today {
+    width: 100%;
   }
 }
