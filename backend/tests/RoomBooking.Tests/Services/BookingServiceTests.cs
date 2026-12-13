@@ -238,7 +238,7 @@ public class BookingServiceTests : IDisposable
         var requests = Enumerable.Range(0, requestCount).Select(_ => Task.Run(async () =>
         {
             await using var context = database.CreateContext();
-            var service = new BookingService(context, new BookingValidator(_clock), sharedLockProvider, _clock);
+            var service = new BookingService(context, new BookingValidator(_clock), sharedLockProvider, new PinAttemptLimiter(_clock), _clock);
             startSignal.Wait();
             try
             {
@@ -260,10 +260,27 @@ public class BookingServiceTests : IDisposable
         Assert.Equal(1, await readContext.Bookings.CountAsync());
     }
 
+    // ---- PIN ----------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Create_StoresOnlyASaltedHashOfThePin_AndNeverReturnsIt()
+    {
+        await using var context = _database.CreateContext();
+
+        var response = await CreateService(context).CreateAsync(Request(1, "10:00", "11:00"), CancellationToken.None);
+
+        var stored = await context.Bookings.AsNoTracking().SingleAsync();
+        Assert.NotNull(stored.PinHash);
+        Assert.DoesNotContain("1234", stored.PinHash);
+        Assert.True(BookingPin.Verify("1234", stored.PinHash));
+        Assert.DoesNotContain(typeof(BookingResponse).GetProperties(), p => p.Name.Contains("Pin"));
+        Assert.Equal(stored.Id, response.Id);
+    }
+
     // ---- Helpers ----------------------------------------------------------------------------------
 
     private BookingService CreateService(AppDbContext context, IRoomLockProvider? lockProvider = null) =>
-        new(context, new BookingValidator(_clock), lockProvider ?? _lockProvider, _clock);
+        new(context, new BookingValidator(_clock), lockProvider ?? _lockProvider, new PinAttemptLimiter(_clock), _clock);
 
     private static DateTime At(string time) => Day.Add(TimeSpan.Parse(time));
 
@@ -274,6 +291,7 @@ public class BookingServiceTests : IDisposable
         BookedBy = "test.user@example.com",
         StartTime = At(start),
         EndTime = At(end),
+        Pin = "1234",
     };
 
     private async Task SeedBookingAsync(int roomId, string start, string end)

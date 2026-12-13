@@ -6,12 +6,16 @@ import { LoadState } from '../../../core/models/load-state';
 import { BookingService } from '../../../core/services/booking.service';
 import { toApiError } from '../../../core/utils/api-error';
 import { formatDuration, minutesOfDay, timeOfDay } from '../../../core/utils/office-time';
+import { BookingMessages, PIN_PATTERN } from '../booking-form/booking-rules';
 import { ErrorPanel } from '../../../shared/error-panel/error-panel';
 
 const DAY_START = 8 * 60;
 const DAY_LENGTH = 12 * 60;
 
-/** A room's bookings for one day, in the order the API returns them (by start time), each cancellable. */
+/**
+ * A room's bookings for one day, in the order the API returns them (by start time). Each can be
+ * cancelled with the 4-digit PIN chosen when it was booked.
+ */
 @Component({
   selector: 'app-booking-list',
   imports: [RouterLink, ErrorPanel],
@@ -32,6 +36,9 @@ export class BookingList {
   /** The booking being cancelled right now. */
   protected readonly cancellingId = signal<number | null>(null);
   protected readonly cancelError = signal<{ bookingId: number; message: string } | null>(null);
+  /** The PIN typed in the open confirm panel, and the reason it was refused. */
+  protected readonly pin = signal('');
+  protected readonly pinError = signal<string | null>(null);
 
   protected readonly timeOfDay = timeOfDay;
   protected readonly hourMarks = ['08', '10', '12', '14', '16', '18', '20'];
@@ -69,7 +76,18 @@ export class BookingList {
 
   protected askToCancel(booking: Booking): void {
     this.cancelError.set(null);
+    this.pin.set('');
+    this.pinError.set(null);
     this.confirmingId.set(booking.id);
+  }
+
+  /** Keeps only digits as the PIN is typed. */
+  protected onPinInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const digits = input.value.replace(/[^0-9]/g, '').slice(0, 4);
+    input.value = digits;
+    this.pin.set(digits);
+    this.pinError.set(null);
   }
 
   protected keep(): void {
@@ -77,9 +95,14 @@ export class BookingList {
   }
 
   protected confirmCancel(booking: Booking): void {
+    if (!PIN_PATTERN.test(this.pin())) {
+      this.pinError.set(BookingMessages.pinFormat);
+      return;
+    }
+
     this.cancellingId.set(booking.id);
     this.bookingService
-      .cancel(booking.id)
+      .cancel(booking.id, this.pin())
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
@@ -90,6 +113,12 @@ export class BookingList {
         error: (error: unknown) => {
           const apiError = toApiError(error);
           this.cancellingId.set(null);
+          if (apiError.status === 400 || apiError.status === 403 || apiError.status === 429) {
+            // Wrong, malformed or too many PINs: keep the panel open so the user can try again.
+            this.pin.set('');
+            this.pinError.set(apiError.fieldErrors?.['pin']?.join(' ') ?? apiError.message);
+            return;
+          }
           this.confirmingId.set(null);
           this.cancelError.set({ bookingId: booking.id, message: apiError.message });
           if (apiError.status === 404) {

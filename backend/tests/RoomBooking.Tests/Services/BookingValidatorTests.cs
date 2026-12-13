@@ -29,7 +29,7 @@ public class BookingValidatorTests
 
         var result = _validator.Validate(request);
 
-        Assert.Equal(new ValidatedBooking(1, "Sprint planning", "test.user@example.com", At("09:00"), At("10:00")), result);
+        Assert.Equal(new ValidatedBooking(1, "Sprint planning", "test.user@example.com", At("09:00"), At("10:00"), "1234"), result);
     }
 
     // ---- Required fields and lengths -----------------------------------------------------
@@ -39,7 +39,8 @@ public class BookingValidatorTests
     {
         var errors = ValidationErrors(new CreateBookingRequest());
 
-        Assert.Equal(5, errors.Count);
+        Assert.Equal(6, errors.Count);
+        Assert.Equal([PinRequired], errors[PinField]);
         Assert.Equal([RoomIdRequired], errors[RoomIdField]);
         Assert.Equal([TitleRequired], errors[TitleField]);
         Assert.Equal([BookedByRequired], errors[BookedByField]);
@@ -125,11 +126,21 @@ public class BookingValidatorTests
     }
 
     [Fact]
-    public void StartBeforeNow_IsRejected()
+    public void TheHourAlreadyUnderWay_CanStillBeBooked()
     {
-        _clock.OfficeNow = At("10:01");
+        // At 10:06, 10:00 to 11:00 has started but is still bookable (and 10:00 to 12:00 too).
+        _clock.OfficeNow = At("10:06");
 
-        var errors = ValidationErrors(Request("10:00", "11:00"));
+        _validator.Validate(Request("10:00", "11:00"));
+        _validator.Validate(Request("10:00", "12:00"));
+    }
+
+    [Fact]
+    public void StartBeforeTheCurrentHour_IsRejected()
+    {
+        _clock.OfficeNow = At("10:06");
+
+        var errors = ValidationErrors(Request("09:00", "10:00"));
 
         Assert.Equal([StartInPast], errors[StartTimeField]);
         Assert.Single(errors);
@@ -262,6 +273,32 @@ public class BookingValidatorTests
         Assert.Equal([NotWholeSlots], exception.Errors[EndTimeField]);
     }
 
+    // ---- PIN ----------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("0000")]
+    [InlineData("0427")]
+    [InlineData("9999")]
+    public void FourDigitPin_IsAccepted(string pin)
+    {
+        Assert.Equal(pin, _validator.Validate(Request("09:00", "10:00") with { Pin = pin }).Pin);
+    }
+
+    [Theory]
+    [InlineData("", "PIN is required.")]
+    [InlineData("123", "PIN must be exactly 4 digits.")]
+    [InlineData("12345", "PIN must be exactly 4 digits.")]
+    [InlineData("abcd", "PIN must be exactly 4 digits.")]
+    [InlineData("1234 ", "PIN must be exactly 4 digits.")]
+    [InlineData("١٢٣٤", "PIN must be exactly 4 digits.")]
+    public void BadPin_IsRejectedOnPin(string pin, string message)
+    {
+        var errors = ValidationErrors(Request("09:00", "10:00") with { Pin = pin });
+
+        Assert.Equal([message], errors[PinField]);
+        Assert.Single(errors);
+    }
+
     // ---- Several rules at once --------------------------------------------------------------
 
     [Fact]
@@ -307,6 +344,7 @@ public class BookingValidatorTests
         BookedBy = "test.user@example.com",
         StartTime = At(start),
         EndTime = At(end),
+        Pin = "1234",
     };
 
     private IDictionary<string, string[]> ValidationErrors(CreateBookingRequest request) =>

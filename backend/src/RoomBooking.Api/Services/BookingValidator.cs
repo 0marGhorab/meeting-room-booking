@@ -26,13 +26,14 @@ public sealed class BookingValidator(IClock clock)
         CheckLengths(title, bookedBy, errors);
 
         CheckTimes(request.StartTime, request.EndTime, errors);
+        CheckPinFormat(request.Pin, errors);
 
         if (errors.Any)
         {
             throw new ValidationException(errors.ToDictionary());
         }
 
-        return new ValidatedBooking(request.RoomId!.Value, title!, bookedBy!, request.StartTime!.Value, request.EndTime!.Value);
+        return new ValidatedBooking(request.RoomId!.Value, title!, bookedBy!, request.StartTime!.Value, request.EndTime!.Value, request.Pin!);
     }
 
     /// <summary>
@@ -74,6 +75,32 @@ public sealed class BookingValidator(IClock clock)
         if (request.EndTime is null) errors.Add(EndTimeField, EndTimeRequired);
     }
 
+    /// <summary>Checks the PIN given to cancel a booking.</summary>
+    /// <exception cref="ValidationException">The PIN is missing or not 4 digits; the error is keyed pin.</exception>
+    public static void ValidatePin(string? pin)
+    {
+        var errors = new ValidationErrors();
+        CheckPinFormat(pin, errors);
+
+        if (errors.Any)
+        {
+            throw new ValidationException(errors.ToDictionary());
+        }
+    }
+
+    private static void CheckPinFormat(string? pin, ValidationErrors errors)
+    {
+        if (string.IsNullOrEmpty(pin)) errors.Add(PinField, PinRequired);
+        else if (!BookingPin.IsValidFormat(pin)) errors.Add(PinField, PinFormat);
+    }
+
+    /// <summary>The start of the slot "now" falls in, e.g. 10:00 at 10:06.</summary>
+    private DateTime CurrentSlotStart()
+    {
+        var now = clock.OfficeNow;
+        return now.Date.AddTicks(now.TimeOfDay.Ticks - now.TimeOfDay.Ticks % BookingRules.SlotLength.Ticks);
+    }
+
     private static void CheckLengths(string? title, string? bookedBy, ValidationErrors errors)
     {
         if (title?.Length > Booking.TitleMaxLength) errors.Add(TitleField, TitleTooLong);
@@ -82,8 +109,9 @@ public sealed class BookingValidator(IClock clock)
 
     private void CheckNotInPast(DateTime start, ValidationErrors errors)
     {
-        // Literal reading of the spec: a booking may not start before now. Starting exactly now is allowed.
-        if (start < clock.OfficeNow) errors.Add(StartTimeField, StartInPast);
+        // The hour already under way can still be booked (at 10:06, 10:00 to 11:00 is fine if free);
+        // anything that starts before the current hour is in the past.
+        if (start < CurrentSlotStart()) errors.Add(StartTimeField, StartInPast);
     }
 
     private static void CheckOnSlotBoundary(DateTime start, ValidationErrors errors)

@@ -158,11 +158,11 @@ describe('RoomSuggestion', () => {
     expect(element.querySelector('.slot-summary')?.textContent).toContain('18:00 – 20:00');
   });
 
-  it('leaves out slots that have already started on the chosen day', () => {
+  it('leaves out hours that have ended, but offers the one under way', () => {
     now = '2026-12-14T16:20:00';
     render();
     openPanel();
-    expect(slotOptions()).toEqual(['17:00', '18:00', '19:00']);
+    expect(slotOptions()).toEqual(['16:00', '17:00', '18:00', '19:00']);
 
     type('suggest-date', '2026-12-15');
     expect(slotOptions()).toHaveLength(12);

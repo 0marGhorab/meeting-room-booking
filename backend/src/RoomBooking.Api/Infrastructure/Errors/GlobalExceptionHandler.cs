@@ -64,6 +64,18 @@ public sealed class GlobalExceptionHandler(
             Title = ErrorTitles.Conflict,
             Detail = conflict.Message,
         },
+        ForbiddenException forbidden => new ProblemDetails
+        {
+            Status = StatusCodes.Status403Forbidden,
+            Title = ErrorTitles.Forbidden,
+            Detail = forbidden.Message,
+        },
+        TooManyAttemptsException tooMany => new ProblemDetails
+        {
+            Status = StatusCodes.Status429TooManyRequests,
+            Title = ErrorTitles.TooManyAttempts,
+            Detail = tooMany.Message,
+        },
         _ => new ProblemDetails
         {
             Status = StatusCodes.Status500InternalServerError,

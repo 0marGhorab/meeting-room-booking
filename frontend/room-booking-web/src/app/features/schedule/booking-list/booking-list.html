@@ -58,13 +58,27 @@
           </div>
 
           @if (confirmingId() === booking.id) {
-            <span class="confirm" role="group" [attr.aria-label]="'Cancel ' + booking.title + '?'">
-              <span class="confirm-q">Cancel this booking?</span>
-              <button type="button" class="confirm-yes btn btn-danger btn-sm" [disabled]="cancellingId() === booking.id" (click)="confirmCancel(booking)">
+            <form class="confirm" [attr.aria-label]="'Cancel ' + booking.title + '?'" (submit)="$event.preventDefault(); confirmCancel(booking)">
+              <label class="confirm-q" [for]="'cancel-pin-' + booking.id">PIN to cancel</label>
+              <input
+                class="pin-input"
+                [id]="'cancel-pin-' + booking.id"
+                type="password"
+                inputmode="numeric"
+                maxlength="4"
+                autocomplete="off"
+                placeholder="••••"
+                [value]="pin()"
+                [attr.aria-invalid]="!!pinError()"
+                [attr.aria-describedby]="'cancel-pin-error-' + booking.id"
+                (input)="onPinInput($event)"
+              />
+              <button type="submit" class="confirm-yes btn btn-danger btn-sm" [disabled]="cancellingId() === booking.id || pin().length !== 4">
                 {{ cancellingId() === booking.id ? 'Cancelling…' : 'Yes, cancel' }}
               </button>
               <button type="button" class="confirm-no btn btn-ghost btn-sm" [disabled]="cancellingId() === booking.id" (click)="keep()">No</button>
-            </span>
+              <p class="pin-error" [id]="'cancel-pin-error-' + booking.id" aria-live="assertive">{{ pinError() }}</p>
+            </form>
           } @else {
             <button type="button" class="cancel btn btn-ghost btn-sm" [attr.aria-label]="'Cancel ' + booking.title" (click)="askToCancel(booking)">
               Cancel

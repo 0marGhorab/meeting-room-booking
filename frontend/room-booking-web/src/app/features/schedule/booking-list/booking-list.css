@@ -165,12 +165,35 @@
   color: var(--danger);
 }
 
+/* The PIN panel takes its own line under the booking, so the title stays readable. */
 .confirm {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 0.4rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--line-strong);
+}
+
+.confirm .pin-input {
+  width: 5.2rem;
+  padding: 0.4rem 0.6rem;
+  letter-spacing: 0.35em;
+  font-variant-numeric: tabular-nums;
+}
+
+.pin-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.8rem;
+  text-align: right;
+}
+
+.pin-error:empty {
+  display: none;
 }
 
 .confirm-q {

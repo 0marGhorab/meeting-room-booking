@@ -65,7 +65,7 @@ public class BookingsEndpointsTests : IDisposable
         var response = await PostRawAsync("{}");
 
         var errors = await ReadValidationErrorsAsync(response);
-        Assert.Equal(["roomId", "title", "bookedBy", "startTime", "endTime"], errors.Keys);
+        Assert.Equal(["roomId", "title", "bookedBy", "startTime", "endTime", "pin"], errors.Keys);
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public class BookingsEndpointsTests : IDisposable
     {
         var created = await PostAsync(ValidBooking());
 
-        var response = await _client.DeleteAsync(created.Headers.Location);
+        var response = await DeleteAsync(created.Headers.Location!, "1234");
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync(created.Headers.Location)).StatusCode);
@@ -169,7 +169,7 @@ public class BookingsEndpointsTests : IDisposable
     [Fact]
     public async Task Cancel_UnknownBooking_Returns404()
     {
-        var response = await _client.DeleteAsync("/api/bookings/404");
+        var response = await DeleteAsync(new Uri("/api/bookings/404", UriKind.Relative), "1234");
 
         await AssertProblemAsync(response, HttpStatusCode.NotFound, "Booking 404 was not found.");
     }
@@ -178,21 +178,83 @@ public class BookingsEndpointsTests : IDisposable
     public async Task CancelledSlot_CanBeBookedAgain()
     {
         var created = await PostAsync(ValidBooking());
-        await _client.DeleteAsync(created.Headers.Location);
+        await DeleteAsync(created.Headers.Location!, "1234");
 
         var response = await PostAsync(ValidBooking());
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Create_WithoutPin_Returns400_OnPin()
+    {
+        var response = await PostAsync(ValidBooking() with { pin = null });
+
+        var errors = await ReadValidationErrorsAsync(response);
+        Assert.Equal(["PIN is required."], errors["pin"]);
+    }
+
+    [Fact]
+    public async Task CreatedBooking_NeverContainsThePinOrItsHash()
+    {
+        var created = await PostAsync(ValidBooking());
+
+        var json = await created.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("pin", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("1234", json);
+    }
+
+    [Fact]
+    public async Task Cancel_WithWrongPin_Returns403_AndKeepsTheBooking()
+    {
+        var created = await PostAsync(ValidBooking());
+
+        var response = await DeleteAsync(created.Headers.Location!, "9999");
+
+        await AssertProblemAsync(response, HttpStatusCode.Forbidden, "The PIN is incorrect.");
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync(created.Headers.Location)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Cancel_WithoutPin_Returns400_OnPin()
+    {
+        var created = await PostAsync(ValidBooking());
+
+        var response = await DeleteAsync(created.Headers.Location!, pin: null);
+
+        var errors = await ReadValidationErrorsAsync(response);
+        Assert.Equal(["PIN is required."], errors["pin"]);
+    }
+
+    [Fact]
+    public async Task Cancel_AfterFiveWrongPins_Returns429()
+    {
+        var created = await PostAsync(ValidBooking());
+        for (var i = 0; i < 5; i++)
+        {
+            await DeleteAsync(created.Headers.Location!, "0000");
+        }
+
+        var response = await DeleteAsync(created.Headers.Location!, "1234");
+
+        await AssertProblemAsync(response, (HttpStatusCode)429, "Too many wrong PINs. Try again in 15 minutes.");
+    }
+
     // ---- Helpers ----------------------------------------------------------------------------------
 
-    private sealed record BookingBody(int? roomId, string? title, string? bookedBy, string? startTime, string? endTime);
+    private sealed record BookingBody(int? roomId, string? title, string? bookedBy, string? startTime, string? endTime, string? pin = "1234");
 
     private static BookingBody ValidBooking() =>
         new(1, "Sprint planning", "test.user@example.com", "2026-12-14T10:00", "2026-12-14T11:00");
 
     private Task<HttpResponseMessage> PostAsync(BookingBody body) => _client.PostAsJsonAsync("/api/bookings", body);
+
+    private Task<HttpResponseMessage> DeleteAsync(Uri url, string? pin)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Delete, url);
+        if (pin is not null) request.Headers.Add("X-Booking-Pin", pin);
+        return _client.SendAsync(request);
+    }
 
     private Task<HttpResponseMessage> PostRawAsync(string json) =>
         _client.PostAsync("/api/bookings", new StringContent(json, Encoding.UTF8, "application/json"));

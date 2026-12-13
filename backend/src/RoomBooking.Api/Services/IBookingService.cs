@@ -17,7 +17,10 @@ public interface IBookingService
     /// <exception cref="Exceptions.ConflictException">The slot overlaps an existing booking in the same room.</exception>
     Task<BookingResponse> CreateAsync(CreateBookingRequest request, CancellationToken cancellationToken);
 
-    /// <summary>Cancels (deletes) a booking. Any booking can be cancelled: there are no users or owners.</summary>
+    /// <summary>
+    /// Cancels (deletes) a booking, only with the 4-digit PIN chosen when it was made. There are no user
+    /// accounts: the PIN is what proves the caller made the booking.
+    /// </summary>
     /// <exception cref="Exceptions.NotFoundException">The booking does not exist.</exception>
-    Task CancelAsync(int bookingId, CancellationToken cancellationToken);
+    Task CancelAsync(int bookingId, string? pin, CancellationToken cancellationToken);
 }

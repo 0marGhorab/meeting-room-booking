@@ -158,7 +158,7 @@ public class RoomsEndpointsTests : IDisposable
     private async Task CreateBookingAsync(int roomId, string start, string end)
     {
         var response = await _client.PostAsJsonAsync("/api/bookings",
-            new { roomId, title = "Meeting", bookedBy = "test.user@example.com", startTime = start, endTime = end });
+            new { roomId, title = "Meeting", bookedBy = "test.user@example.com", startTime = start, endTime = end, pin = "1234" });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 

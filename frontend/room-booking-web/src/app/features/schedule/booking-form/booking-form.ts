@@ -11,6 +11,7 @@ import {
   BOOKED_BY_MAX_LENGTH,
   BookingMessages,
   CLOSING_TIME,
+  PIN_PATTERN,
   MAX_SLOTS,
   OPENING_TIME,
   TITLE_MAX_LENGTH,
@@ -31,14 +32,15 @@ export interface Slot {
   booked: boolean;
 }
 
-type Field = 'title' | 'bookedBy' | 'startTime' | 'endTime';
-const FIELDS: readonly Field[] = ['title', 'bookedBy', 'startTime', 'endTime'];
+type Field = 'title' | 'bookedBy' | 'startTime' | 'endTime' | 'pin';
+const FIELDS: readonly Field[] = ['title', 'bookedBy', 'startTime', 'endTime', 'pin'];
 
 const REQUIRED_MESSAGES: Record<Field, string> = {
   title: BookingMessages.titleRequired,
   bookedBy: BookingMessages.bookedByRequired,
   startTime: BookingMessages.slotRequired,
   endTime: BookingMessages.slotRequired,
+  pin: BookingMessages.pinRequired,
 };
 
 /**
@@ -79,6 +81,7 @@ export class BookingForm {
       bookedBy: ['', [requiredText, Validators.maxLength(BOOKED_BY_MAX_LENGTH)]],
       startTime: ['', Validators.required],
       endTime: ['', Validators.required],
+      pin: ['', [Validators.required, Validators.pattern(PIN_PATTERN)]],
     },
     { validators: bookingTimesValidator(() => this.validatedDate, () => this.officeNow()) },
   );
@@ -129,6 +132,16 @@ export class BookingForm {
   }
 
   /** "10:00–12:00 · 2 h" for the selected range, or null when nothing is selected. */
+  /** Keeps only digits as the PIN is typed (the field also has maxlength 4). */
+  protected onPinInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const digits = input.value.replace(/[^0-9]/g, '').slice(0, 4);
+    if (digits !== input.value) {
+      input.value = digits;
+      this.form.controls.pin.setValue(digits);
+    }
+  }
+
   protected selectionLabel(): string | null {
     const { startTime, endTime } = this.form.getRawValue();
     if (!startTime || !endTime) {
@@ -188,6 +201,9 @@ export class BookingForm {
     if (control.hasError('required')) {
       messages.push(REQUIRED_MESSAGES[field]);
     }
+    if (control.hasError('pattern')) {
+      messages.push(BookingMessages.pinFormat);
+    }
     if (control.hasError('maxlength')) {
       messages.push(field === 'title' ? BookingMessages.titleTooLong : BookingMessages.bookedByTooLong);
     }
@@ -210,7 +226,7 @@ export class BookingForm {
       return;
     }
 
-    const { title, bookedBy, startTime, endTime } = this.form.getRawValue();
+    const { title, bookedBy, startTime, endTime, pin } = this.form.getRawValue();
     this.submitting.set(true);
     this.banner.set(null);
     this.success.set(null);
@@ -222,12 +238,15 @@ export class BookingForm {
         bookedBy,
         startTime: buildDateTime(this.date(), startTime),
         endTime: buildDateTime(this.date(), endTime),
+        pin,
       })
       .subscribe({
         next: (booking) => {
           this.submitting.set(false);
           this.form.reset();
-          this.success.set(`Booked "${booking.title}", ${timeOfDay(booking.startTime)}–${timeOfDay(booking.endTime)}.`);
+          this.success.set(
+            `Booked "${booking.title}", ${timeOfDay(booking.startTime)}–${timeOfDay(booking.endTime)}. Keep your PIN: you need it to cancel.`,
+          );
           this.created.emit(booking);
         },
         error: (error: unknown) => {

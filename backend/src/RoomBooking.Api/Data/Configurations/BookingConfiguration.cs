@@ -21,6 +21,7 @@ public class BookingConfiguration : IEntityTypeConfiguration<Booking>
         builder.Property(b => b.StartTime).IsRequired();
         builder.Property(b => b.EndTime).IsRequired();
         builder.Property(b => b.CreatedAt).IsRequired();
+        builder.Property(b => b.PinHash).HasMaxLength(200);
 
         // Restrict: a room with bookings cannot be deleted, so booking history is never lost silently.
         builder.HasOne<Room>()

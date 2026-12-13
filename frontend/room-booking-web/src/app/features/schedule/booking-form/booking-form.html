@@ -27,6 +27,20 @@
     </ul>
   </div>
 
+  <div class="field full">
+    <label for="booking-pin">PIN <span class="label-note">· 4 digits, you need it to cancel</span></label>
+    <input id="booking-pin" class="pin-input" formControlName="pin" type="password" inputmode="numeric" maxlength="4"
+           autocomplete="off" placeholder="••••" (input)="onPinInput($event)"
+           [attr.aria-invalid]="showErrors('pin')" aria-describedby="booking-pin-errors" />
+    <ul id="booking-pin-errors" class="field-errors">
+      @if (showErrors('pin')) {
+        @for (message of errorsFor('pin'); track message) {
+          <li>{{ message }}</li>
+        }
+      }
+    </ul>
+  </div>
+
   <fieldset class="field full slots-field" aria-describedby="booking-slot-errors">
     <legend>Time <span class="label-note">· Cairo time · pick up to {{ maxSlots }} hours in a row</span></legend>
     @let daySlots = slots();

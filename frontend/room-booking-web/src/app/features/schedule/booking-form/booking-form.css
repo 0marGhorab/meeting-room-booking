@@ -148,3 +148,9 @@
   color: var(--accent-ink);
   font-weight: 600;
 }
+
+.pin-input {
+  max-width: 9rem;
+  letter-spacing: 0.4em;
+  font-variant-numeric: tabular-nums;
+}

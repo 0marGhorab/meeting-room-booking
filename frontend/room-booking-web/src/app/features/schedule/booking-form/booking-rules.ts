@@ -13,6 +13,8 @@ export const SLOT_MINUTES = 60;
 export const MAX_SLOTS = MAX_DURATION_MINUTES / SLOT_MINUTES;
 export const TITLE_MAX_LENGTH = 100;
 export const BOOKED_BY_MAX_LENGTH = 254;
+/** Exactly 4 ASCII digits, like the API (other scripts' digits are refused). */
+export const PIN_PATTERN = /^[0-9]{4}$/;
 
 export const BookingMessages = {
   titleRequired: 'Title is required.',
@@ -28,6 +30,8 @@ export const BookingMessages = {
   startNotOnSlot: 'Start time must be on the hour, e.g. 09:00.',
   notWholeSlots: 'Booking must last whole hours, e.g. 09:00 to 11:00.',
   slotRequired: 'Pick a time slot.',
+  pinRequired: 'PIN is required.',
+  pinFormat: 'PIN must be exactly 4 digits.',
 } as const;
 
 export interface TimeErrors {
@@ -55,9 +59,19 @@ export const SLOT_STARTS: readonly string[] = Array.from(
   (_, i) => toTime(minutes(OPENING_TIME) + i * SLOT_MINUTES),
 );
 
-/** The slots of `date` that have not started yet at `now` (`yyyy-MM-ddTHH:mm:ss`, Cairo time). */
+/** The start of the slot `now` (`yyyy-MM-ddTHH:mm:ss`) falls in, e.g. `…T10:00:00` at 10:06. */
+export function currentSlotStart(now: string): string {
+  const slot = Math.floor(minutes(now.slice(11, 16)) / SLOT_MINUTES) * SLOT_MINUTES;
+  return `${now.slice(0, 10)}T${toTime(slot)}:00`;
+}
+
+/**
+ * The slots of `date` that can still be booked at `now` (Cairo time): those that have not ended yet,
+ * so the hour already under way is included (at 10:06, 10:00 is offered).
+ */
 export function upcomingSlots(date: string, now: string): string[] {
-  return SLOT_STARTS.filter((start) => `${date}T${start}:00` >= now);
+  const earliest = currentSlotStart(now);
+  return SLOT_STARTS.filter((start) => `${date}T${start}:00` >= earliest);
 }
 
 /**
@@ -70,7 +84,8 @@ export function checkBookingTimes(date: string, start: string, end: string, now:
   const errors: TimeErrors = { startTime: [], endTime: [] };
 
   if (start) {
-    if (`${date}T${start}:00` < now) {
+    // The hour under way is still bookable; anything starting before it is in the past.
+    if (`${date}T${start}:00` < currentSlotStart(now)) {
       errors.startTime.push(BookingMessages.inPast);
     }
     if (minutes(start) % SLOT_MINUTES !== 0) {

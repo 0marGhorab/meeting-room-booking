@@ -23,6 +23,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 // Singletons hold no request state and never depend on the scoped DbContext.
 builder.Services.AddSingleton<IRoomLockProvider, RoomLockProvider>();
 builder.Services.AddSingleton<BookingValidator>();
+builder.Services.AddSingleton<PinAttemptLimiter>();
 builder.Services.AddScoped<IBookingService, BookingService>();
 builder.Services.AddScoped<IRoomService, RoomService>();
 

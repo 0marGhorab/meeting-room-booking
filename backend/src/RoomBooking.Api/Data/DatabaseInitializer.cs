@@ -13,5 +13,22 @@ public static class DatabaseInitializer
         await using var scope = app.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await dbContext.Database.EnsureCreatedAsync();
+        await AddPinColumnIfMissingAsync(dbContext);
+    }
+
+    /// <summary>
+    /// <c>EnsureCreated</c> never changes an existing database, so a database made before booking PINs
+    /// gets the column here. Its old bookings keep a null PIN (they cannot be cancelled through the API).
+    /// </summary>
+    private static async Task AddPinColumnIfMissingAsync(AppDbContext dbContext)
+    {
+        var columns = await dbContext.Database
+            .SqlQueryRaw<string>("SELECT name AS Value FROM pragma_table_info('Bookings')")
+            .ToListAsync();
+
+        if (!columns.Contains("PinHash"))
+        {
+            await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE Bookings ADD COLUMN PinHash TEXT NULL");
+        }
     }
 }

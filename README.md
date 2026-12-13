@@ -55,7 +55,7 @@ The tests use no external services: unit tests run on SQLite in memory, and HTTP
 | `GET /api/rooms/available?date=yyyy-MM-dd&startTime=HH:mm&endTime=HH:mm&attendees=n` | **Room suggestion** *(the optional "find free rooms" extra)*: rooms free for the whole time (1 to 4 hourly slots) with at least `attendees` seats, **best fit first** (smallest capacity, then id) | 200 `RoomResponse[]` (empty if nothing fits) | 400 missing or malformed parameter, `attendees` outside 1–1000, or a slot that breaks a booking time rule (keys `startTime` / `endTime`, same messages as `POST /api/bookings`) |
 | `POST /api/bookings` | Book a room | **201** `BookingResponse` + `Location: /api/bookings/{id}` | 400 invalid input or broken rule; 404 unknown room; 409 overlap |
 | `GET /api/bookings/{id}` | Get one booking *(not in the spec, see below)* | 200 `BookingResponse` | 404 unknown booking |
-| `DELETE /api/bookings/{id}` | Cancel a booking | **204** | 404 unknown booking |
+| `DELETE /api/bookings/{id}` | Cancel a booking, with its 4-digit PIN in the `X-Booking-Pin` header | **204** | 404 unknown booking; 400 PIN missing or not 4 digits (key `pin`); 403 wrong PIN, or a booking made before PINs; 429 after 5 wrong PINs for that booking (15 minutes) |
 
 Example request:
 
@@ -64,7 +64,12 @@ POST /api/bookings
 Content-Type: application/json
 
 { "roomId": 1, "title": "Sprint planning", "bookedBy": "jane@example.com",
-  "startTime": "2026-12-14T10:00", "endTime": "2026-12-14T11:00" }
+  "startTime": "2026-12-14T10:00", "endTime": "2026-12-14T11:00", "pin": "4826" }
+```
+
+```http
+DELETE /api/bookings/7
+X-Booking-Pin: 4826
 ```
 
 Controllers only bind the request, call one service method and return the result; status codes for errors come from the global exception handler (see [Error contract](#error-contract)). Every action declares its responses with `[ProducesResponseType]`, so Swagger shows them all.
@@ -145,9 +150,9 @@ No singleton depends on a scoped service; ASP.NET Core checks this at startup in
 ### Assumptions
 
 - **All times are Cairo office time.** See [Time handling](#time-handling).
-- **"Can't be made in the past" is read literally as `start >= now`**, with no grace period: a booking that starts one minute ago is rejected, even if it is still running. The alternative reading, "the booking must not have *ended* yet" (`end > now`, which allows booking the rest of a meeting already in progress), is a one-line change in `BookingValidator.CheckNotInPast`.
+- **"Can't be made in the past" allows the hour already under way:** a booking may start at the beginning of the current slot, so at 10:06 the free 10:00–11:00 slot can still be booked (a meeting starting now shouldn't need to wait for 11:00). Anything starting before the current hour (09:00 at 10:06) is in the past. The stricter reading, `start >= now`, would hide the slot you are standing in.
 - **Working hours are 08:00 to 20:00 every day**, weekends included; the spec doesn't mention weekends or holidays.
-- **No users or authentication**, so **any booking can be cancelled by anyone**. `bookedBy` is free text, not an identity.
+- **No users or authentication.** Instead, **each booking has a 4-digit PIN** chosen by the person booking; only someone who knows it can cancel the booking. `bookedBy` is still free text, not an identity.
 - **`date` is required** on `GET /api/rooms/{id}/bookings`. A missing or malformed date returns 400 rather than silently defaulting to today: the frontend always knows which day it is showing, and a silent default would hide client bugs (and "today" depends on whose clock).
 - **A booking with an unknown `roomId` returns 404**, with "Room {id} was not found.", the same as the schedule endpoint. Many APIs return 400 here instead, since the problem is a value inside the request body rather than the URL. I chose 404 because the request is well-formed; it refers to a resource that does not exist, and the frontend can tell this apart from a broken rule. It is only checked after the request passes validation, so a request with other errors still gets one complete 400.
 - **"Bookings on a day" means bookings that start on that day**, which is the same as bookings within that day because a booking cannot cross midnight.
@@ -163,7 +168,8 @@ All times are Cairo office time. The rules that need no database are checked by 
 |---|---|---|---|---|
 | – | All fields are required; `title` and `bookedBy` are trimmed, blank counts as missing; max 100 / 254 characters | | `"title": "   "` | `title`: "Title is required." |
 | 2 | End strictly after start | 10:00 → 10:01 | 10:00 → 10:00, 11:00 → 10:00 | `endTime`: "End time must be after start time." |
-| 2 | Not in the past: `start >= now` | start exactly now | start one minute before now | `startTime`: "Booking start time cannot be in the past." |
+| 2 | Not in the past: start is not before the current hour | 10:00 at 10:06 (the hour under way) | 09:00 at 10:06 | `startTime`: "Booking start time cannot be in the past." |
+| – | **PIN** for cancelling: exactly 4 ASCII digits | `"0427"` | missing, `"123"`, `"12a4"`, `"١٢٣٤"` | `pin`: "PIN is required." / "PIN must be exactly 4 digits." |
 | 3 | Same day | 09:00 → 10:00 | 23:00 → 01:00 next day | `endTime`: "Booking must start and end on the same day." |
 | 3 | Within 08:00 to 20:00 | 08:00 → 09:00, 19:00 → 20:00 | 07:00 → 08:00 (on `startTime`), 20:00 → 21:00 (on `endTime`) | "Bookings must be between 08:00 and 20:00." |
 | 4 | At most 4 hours | 09:00 → 13:00 | 09:00 → 13:01 | `endTime`: "Booking cannot be longer than 4 hours." |
@@ -279,8 +285,11 @@ Errors from reading the request (before any booking rule runs) use the same shap
 | Keep `[ApiController]`'s automatic 400 for errors while reading the request, with a custom `InvalidModelStateResponseFactory` | Suppress it (`SuppressModelStateInvalidFilter`) and check `ModelState` in every action or in a filter | With all-nullable properties the automatic 400 only fires when the request can't be read at all (bad JSON, wrong type, bad date). The factory reshapes it to match the validator: plain field names (`startTime`, not `$.startTime`) and no .NET type names in messages. | System.Text.Json's messages are recognised by their text to replace them, which could need adjusting on a framework upgrade (covered by tests). |
 | Added `GET /api/bookings/{id}` (not in the spec) | Point `Location` at a URL that doesn't exist, or at the room's schedule | A `201 Created` should give the URL of the new resource in `Location`; without this endpoint, following it would return 404. It's a few lines and is also used by the tests. | One endpoint beyond the spec. |
 | `date` declared as `DateOnly?` with `[Required]` | `[BindRequired] DateOnly` | With `[BindRequired]`, a malformed date is reported twice ("is not valid" **and** "is required"); `[Required]` validation runs only when binding succeeded, so the user gets exactly one message. | The controller has to use `date!.Value`, after the framework has already rejected a missing date. |
-| Cancel is one atomic `DELETE ... WHERE Id = @id` (`ExecuteDeleteAsync`), without the room lock | Load the entity, then remove it, under the lock | Removing a booking can only free a slot, so it can never cause a double booking; a create running at the same moment sees either state, both correct. One SQL statement, no read first. | None. |
-| CORS: one named policy whose allowed origins come from configuration (`Cors:AllowedOrigins`), limited to `GET`, `POST`, `DELETE` and the `Content-Type` header, exposing `Location` | `AllowAnyOrigin()` / `AllowAnyMethod()` / `AllowAnyHeader()` | Any website could otherwise call the API from a user's browser. Configuration means each environment (local, Docker, production) lists its own frontend without a code change. Exposing `Location` lets the frontend read the URL of a new booking. | Each new frontend URL must be added to configuration. |
+| **A 4-digit PIN per booking protects cancelling.** Only a salted PBKDF2-SHA256 hash is stored (`BookingPin`, 100,000 iterations, random salt per booking, constant-time compare); the PIN is never returned. It is sent on cancel in an `X-Booking-Pin` **header**, not the URL, so it doesn't end up in logs or history | User accounts and sign-in; a random secret link emailed to the booker; storing the PIN as plain text | Stops anyone from cancelling someone else's booking without adding accounts to an app that has none. A hash means a leaked database doesn't reveal PINs directly. | 10,000 possible PINs is a small space: an offline attack on a stolen database is easy, and online guessing is only stopped by the limiter below. A forgotten PIN means the booking can't be cancelled through the app (an admin would delete it). |
+| **5 wrong PINs lock cancelling that booking for 15 minutes** (`PinAttemptLimiter`, per booking, in memory); 429 with a message | Rate limiting per IP; no limit | Per booking is what protects the PIN: guessing 10,000 PINs at 5 per 15 minutes takes weeks. Per-IP limits are easy to get around by changing address. | Someone can lock the real owner out of cancelling for 15 minutes by guessing wrong on purpose. The counters reset on restart and aren't shared between server instances. |
+| Cancel checks the PIN, then runs one atomic `DELETE ... WHERE Id = @id` (`ExecuteDeleteAsync`), without the room lock. Order of checks: 404 unknown booking, 400 malformed PIN, 403 no PIN stored, 429 locked, 403 wrong PIN | Load the entity, then remove it, under the lock | Removing a booking can only free a slot, so it can never cause a double booking; a create running at the same moment sees either state, both correct. 404 first, so an unknown id is reported the same way with or without a PIN. | The PIN check and the delete are two statements; if the booking disappears in between, the delete reports 404. |
+| Existing databases get the new `PinHash` column at startup (`DatabaseInitializer`, `ALTER TABLE ... ADD COLUMN` when missing) | Delete and recreate the database; EF migrations | `EnsureCreated` never changes an existing database, so without this an old `roombooking.db` would crash on the first query. | Bookings made before PINs have none, and **cannot be cancelled through the API** (403 "This booking has no PIN…"), rather than being cancellable by anyone. Delete the database file to start clean. |
+| CORS: one named policy whose allowed origins come from configuration (`Cors:AllowedOrigins`), limited to `GET`, `POST`, `DELETE` and the `Content-Type` and `X-Booking-Pin` headers, exposing `Location` | `AllowAnyOrigin()` / `AllowAnyMethod()` / `AllowAnyHeader()` | Any website could otherwise call the API from a user's browser. Configuration means each environment (local, Docker, production) lists its own frontend without a code change. Exposing `Location` lets the frontend read the URL of a new booking. | Each new frontend URL must be added to configuration. |
 | `UseStatusCodePages()` together with `AddProblemDetails()` | Leave framework errors with empty bodies | Found by the end-to-end tests: a 415 and a 404 for an unknown URL had **no body**, so the frontend would have had two error shapes to handle. | None. |
 | A client disconnect (`OperationCanceledException` with `RequestAborted` set) is logged at Information, status 499 | Treat it like any other exception | It is not a server fault; logging it as an error would hide real errors in noise. A cancellation the client did *not* cause (e.g. an internal timeout) is still a 500. | None. |
 | Error responses carry CORS headers too (covered by a test) | | The browser hides the body of a cross-origin response without them, so the frontend could not show "This room is already booked" from a 409. | None. |
@@ -304,9 +313,9 @@ Errors from reading the request (before any booking rule runs) use the same shap
 - Switch from `EnsureCreated` to EF Core migrations.
 - **Guarantee no overlap in the database itself**, e.g. move to PostgreSQL with an exclusion constraint (`EXCLUDE USING gist (room_id WITH =, tsrange(start_time, end_time) WITH &&)`), so double bookings are impossible even with several API instances or a bug in the application code.
 - **Temporary holds:** reserve a slot for a few minutes while the user fills in the form, so they don't lose it at submit time.
-- **Authentication and ownership:** know who is booking, fill `bookedBy` from the signed-in user, and only let the owner (or an admin) cancel a booking.
+- **Authentication and ownership:** know who is booking, fill `bookedBy` from the signed-in user, and only let the owner (or an admin) cancel a booking. This would replace the PIN.
+- **Admin cancel** for bookings whose PIN is forgotten, and for those made before PINs.
 - Soft-delete cancelled bookings (keep who cancelled and when) instead of deleting them.
-- A short grace period for the past rule (e.g. allow a start up to 5 minutes ago), so a user who takes a while to fill in the form isn't rejected.
 - Weekend and public holiday rules, and working hours per room, read from configuration.
 - A `GET /api/time` endpoint returning the office's current time and zone, so the frontend can show a Cairo clock and warn users whose browser is in a different zone.
 - Observability: structured logging of each booking created and cancelled, a `/health` endpoint, request metrics.
@@ -364,7 +373,7 @@ frontend/room-booking-web/src/
 
 Routes: `/` redirects to `/rooms`; `/rooms` lists the rooms; `/rooms/:id?date=yyyy-MM-dd` shows a room's schedule for a day with the booking form on the same page (optional `&start=HH:mm&end=HH:mm` select those slots in the form). Unknown URLs go to `/rooms`.
 
-**What the tests cover** (122 tests, `*.spec.ts` next to each file):
+**What the tests cover** (129 tests, `*.spec.ts` next to each file):
 
 | Area | Covered |
 |---|---|
@@ -372,8 +381,8 @@ Routes: `/` redirects to `/rooms`; `/rooms` lists the rooms; `/rooms/:id?date=yy
 | `core/services` | Every call's URL, method, body and query params with `HttpTestingController` |
 | Rooms page | Data, loading, empty, error + Retry |
 | Schedule page and list | Loads the URL's date, default today, date change and previous / next day update the URL and reload, day bar position and free time, empty, 404 "Room not found", Retry, **stale response ignored**, prefilled times |
-| Booking form and rules | Each rule (end <= start, over 4 h, not on the hour, not whole hours, outside 08:00–20:00, past start), all errors together; the slot picker offers only 08:00–19:00 starts, hides slots that have started, marks booked slots and can't pick them, extends a selection on either side up to 4 h, shrinks from either end, never across a booked slot, sends several hours as one booking; payload format, submit disabled in flight, 400 mapped to fields, 409 keeps values and refreshes, success resets, zone warning only when offsets differ |
-| Cancel | Nothing sent before Yes, No does nothing, confirmed cancel reloads, buttons disabled in flight, failure, 404 |
+| Booking form and rules | Each rule (end <= start, over 4 h, not on the hour, not whole hours, outside 08:00–20:00, past start, PIN required and 4 digits only), all errors together; the slot picker offers only 08:00–19:00 starts, hides hours that have ended but keeps the one under way, marks booked slots and can't pick them, extends a selection on either side up to 4 h, shrinks from either end, never across a booked slot, sends several hours as one booking; payload format, submit disabled in flight, 400 mapped to fields, 409 keeps values and refreshes, success resets, zone warning only when offsets differ |
+| Cancel | Asks for the PIN; "Yes, cancel" disabled until 4 digits, digits only; No does nothing; cancel sends the PIN and reloads; wrong PIN (403), lockout (429) and a 400 keep the panel open with the message; buttons disabled in flight; network failure; 404 reloads |
 | Clock | Cairo time, offset and date shown, analog hand angles, ticks every second, timer cleared on destroy (fake timers) |
 | Room suggestion | Open/close (button, Escape), request sent, best match + alternatives, "Book it" link with times, nothing fits, client rule checks, 400 messages, in-flight state |
 
@@ -424,7 +433,7 @@ A warm, editorial look ("Cairo lobby") instead of a default admin style, built w
 - **The booking rules exist twice**, in `booking-rules.ts` and in the API's validator. The messages are kept identical by hand; if a rule changes on the server, the client must be updated too. The server is always the authority.
 - **The "not in the past" check uses the browser's clock**, converted to Cairo time. A wrong laptop clock can let a past time through (the server then rejects it with a 400) or block a valid one.
 - **The time zone warning compares offsets at the moment the page loads**; it doesn't update if a daylight saving change happens while the page is open.
-- **No authentication:** anyone can cancel any booking.
+- **No authentication:** a booking is protected only by its 4-digit PIN; a forgotten PIN can't be recovered, and old bookings made before PINs can't be cancelled from the app.
 - **No optimistic UI:** after booking or cancelling, the list waits for the reload.
 - **A room suggestion is a snapshot:** another user can book the room before you; the form then shows the 409.
 

@@ -55,6 +55,25 @@ public class GlobalExceptionHandlerTests
     }
 
     [Fact]
+    public async Task ForbiddenException_Returns403_WithMessageAsDetail()
+    {
+        var (status, _, body) = await HandleAsync(new ForbiddenException("The PIN is incorrect."));
+
+        Assert.Equal(403, status);
+        Assert.Equal(ErrorTitles.Forbidden, body.GetProperty("title").GetString());
+        Assert.Equal("The PIN is incorrect.", body.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task TooManyAttemptsException_Returns429_WithMessageAsDetail()
+    {
+        var (status, _, body) = await HandleAsync(new TooManyAttemptsException("Too many wrong PINs. Try again in 15 minutes."));
+
+        Assert.Equal(429, status);
+        Assert.Equal(ErrorTitles.TooManyAttempts, body.GetProperty("title").GetString());
+    }
+
+    [Fact]
     public async Task UnexpectedException_Returns500_WithoutLeakingInternals()
     {
         var exception = new InvalidOperationException("Connection string 'secret-db-password' is invalid");
@@ -129,6 +148,8 @@ public class GlobalExceptionHandlerTests
         new ValidationException(new Dictionary<string, string[]> { ["title"] = ["Title is required."] }),
         new NotFoundException("Room 1 was not found."),
         new ConflictException("This room is already booked for the selected time."),
+        new ForbiddenException("The PIN is incorrect."),
+        new TooManyAttemptsException("Too many wrong PINs. Try again in 15 minutes."),
     };
 
     private async Task<(int Status, string? ContentType, JsonElement Body)> HandleAsync(Exception exception)

@@ -39,7 +39,9 @@ public class EndToEndTests : IDisposable
         Assert.Equal("2026-12-14T13:00:00", booking.GetProperty("startTime").GetString());
         Assert.Equal("2026-12-14T15:00:00", booking.GetProperty("endTime").GetString());
 
-        var cancelled = await _client.DeleteAsync($"/api/bookings/{booking.GetProperty("id").GetInt32()}");
+        var cancel = new HttpRequestMessage(HttpMethod.Delete, $"/api/bookings/{booking.GetProperty("id").GetInt32()}");
+        cancel.Headers.Add("X-Booking-Pin", "1234");
+        var cancelled = await _client.SendAsync(cancel);
         Assert.Equal(HttpStatusCode.NoContent, cancelled.StatusCode);
         Assert.Empty((await GetScheduleAsync(roomId, "2026-12-14")).EnumerateArray());
     }
@@ -148,7 +150,7 @@ public class EndToEndTests : IDisposable
 
     private Task<HttpResponseMessage> PostAsync(int roomId, string start, string end) =>
         _client.PostAsJsonAsync("/api/bookings",
-            new { roomId, title = "Meeting", bookedBy = "test.user@example.com", startTime = start, endTime = end });
+            new { roomId, title = "Meeting", bookedBy = "test.user@example.com", startTime = start, endTime = end, pin = "1234" });
 
     private Task<JsonElement> GetScheduleAsync(int roomId, string date) =>
         _client.GetFromJsonAsync<JsonElement>($"/api/rooms/{roomId}/bookings?date={date}");

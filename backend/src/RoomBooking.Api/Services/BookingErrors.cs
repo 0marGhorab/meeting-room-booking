@@ -11,12 +11,19 @@ public static class BookingErrors
     public const string BookedByField = "bookedBy";
     public const string StartTimeField = "startTime";
     public const string EndTimeField = "endTime";
+    public const string PinField = "pin";
 
     public const string RoomIdRequired = "Room is required.";
     public const string TitleRequired = "Title is required.";
     public const string BookedByRequired = "Booked by is required.";
     public const string StartTimeRequired = "Start time is required.";
     public const string EndTimeRequired = "End time is required.";
+    public const string PinRequired = "PIN is required.";
+    public const string PinFormat = "PIN must be exactly 4 digits.";
+    public const string WrongPin = "The PIN is incorrect.";
+    public const string NoPin = "This booking has no PIN, so it cannot be cancelled here.";
+    public static readonly string TooManyWrongPins =
+        $"Too many wrong PINs. Try again in {PinAttemptLimiter.LockoutPeriod.TotalMinutes:0} minutes.";
 
     public static readonly string TitleTooLong = $"Title cannot be longer than {Booking.TitleMaxLength} characters.";
     public static readonly string BookedByTooLong = $"Booked by cannot be longer than {Booking.BookedByMaxLength} characters.";

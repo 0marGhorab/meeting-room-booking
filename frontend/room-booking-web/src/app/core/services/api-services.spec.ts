@@ -60,6 +60,7 @@ describe('API services', () => {
         bookedBy: 'test.user@example.com',
         startTime: '2026-12-14T10:00:00',
         endTime: '2026-12-14T11:00:00',
+        pin: '0427',
       };
       TestBed.inject(BookingService).create(body).subscribe();
 
@@ -69,12 +70,14 @@ describe('API services', () => {
       request.flush({ id: 7, ...body, createdAt: '2026-12-12T09:00:00' }, { status: 201, statusText: 'Created' });
     });
 
-    it('cancel() DELETEs /api/bookings/{id}', () => {
+    it('cancel() DELETEs /api/bookings/{id} with the PIN in a header, not the URL', () => {
       let completed = false;
-      TestBed.inject(BookingService).cancel(7).subscribe({ complete: () => (completed = true) });
+      TestBed.inject(BookingService).cancel(7, '0427').subscribe({ complete: () => (completed = true) });
 
       const request = http.expectOne('http://api.test/api/bookings/7');
       expect(request.request.method).toBe('DELETE');
+      expect(request.request.headers.get('X-Booking-Pin')).toBe('0427');
+      expect(request.request.urlWithParams).not.toContain('0427');
       request.flush(null, { status: 204, statusText: 'No Content' });
 
       expect(completed).toBe(true);

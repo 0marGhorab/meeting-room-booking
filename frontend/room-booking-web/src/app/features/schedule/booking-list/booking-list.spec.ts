@@ -41,6 +41,19 @@ describe('BookingList', () => {
     fixture.detectChanges();
   };
 
+  const typePin = (pin: string) => {
+    const input = element.querySelector<HTMLInputElement>('.confirm .pin-input')!;
+    input.value = pin;
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  };
+  const confirmWithPin = (pin = '1234') => {
+    click('.cancel');
+    typePin(pin);
+    click('.confirm-yes');
+  };
+  const pinError = () => element.querySelector('.pin-error')?.textContent?.trim();
+
   beforeEach(() => {
     cancel = vi.fn().mockReturnValue(of(undefined));
   });
@@ -77,7 +90,7 @@ describe('BookingList', () => {
     it('asks for confirmation and sends nothing until confirmed', () => {
       click('.cancel');
 
-      expect(element.querySelector('.confirm')?.textContent).toContain('Cancel this booking?');
+      expect(element.querySelector('.confirm label')?.textContent).toContain('PIN to cancel');
       expect(cancel).not.toHaveBeenCalled();
     });
 
@@ -91,18 +104,62 @@ describe('BookingList', () => {
     });
 
     it('cancels the confirmed booking and asks the page to reload', () => {
-      click('.cancel');
-      click('.confirm-yes');
+      confirmWithPin();
 
-      expect(cancel).toHaveBeenCalledWith(1);
+      expect(cancel).toHaveBeenCalledWith(1, '1234');
       expect(changed).toHaveBeenCalledOnce();
+    });
+
+    it('keeps "Yes, cancel" disabled until 4 digits are typed, and keeps only digits', () => {
+      click('.cancel');
+      const yes = () => element.querySelector<HTMLButtonElement>('.confirm-yes')!;
+      expect(yes().disabled).toBe(true);
+
+      typePin('12a');
+      expect(element.querySelector<HTMLInputElement>('.confirm .pin-input')!.value).toBe('12');
+      expect(yes().disabled).toBe(true);
+
+      typePin('12345');
+      expect(element.querySelector<HTMLInputElement>('.confirm .pin-input')!.value).toBe('1234');
+      expect(yes().disabled).toBe(false);
+    });
+
+    it('on a wrong PIN (403) keeps the panel open, says so and clears the PIN', () => {
+      cancel.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403, error: { detail: 'The PIN is incorrect.' } })));
+      confirmWithPin('9999');
+
+      expect(element.querySelector('.confirm')).not.toBeNull();
+      expect(pinError()).toBe('The PIN is incorrect.');
+      expect(element.querySelector<HTMLInputElement>('.confirm .pin-input')!.value).toBe('');
+      expect(changed).not.toHaveBeenCalled();
+
+      // Typing again clears the message.
+      typePin('1');
+      expect(pinError()).toBe('');
+    });
+
+    it('shows the lockout message after too many wrong PINs (429)', () => {
+      cancel.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 429, error: { detail: 'Too many wrong PINs. Try again in 15 minutes.' } })),
+      );
+      confirmWithPin();
+
+      expect(pinError()).toBe('Too many wrong PINs. Try again in 15 minutes.');
+    });
+
+    it("shows the API's PIN message from a 400", () => {
+      cancel.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 400, error: { errors: { pin: ['PIN must be exactly 4 digits.'] } } })),
+      );
+      confirmWithPin();
+
+      expect(pinError()).toBe('PIN must be exactly 4 digits.');
     });
 
     it('disables the buttons while the cancel is running', () => {
       const response = new Subject<void>();
       cancel.mockReturnValue(response);
-      click('.cancel');
-      click('.confirm-yes');
+      confirmWithPin();
 
       expect(element.querySelector<HTMLButtonElement>('.confirm-yes')!.disabled).toBe(true);
       expect(element.querySelector<HTMLButtonElement>('.confirm-yes')!.textContent).toContain('Cancelling…');
@@ -116,8 +173,7 @@ describe('BookingList', () => {
 
     it('shows the error when cancelling fails', () => {
       cancel.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
-      click('.cancel');
-      click('.confirm-yes');
+      confirmWithPin();
 
       expect(element.querySelector('[role="alert"]')?.textContent).toContain('Could not cancel the booking: Cannot reach the server');
       expect(changed).not.toHaveBeenCalled();
@@ -125,8 +181,7 @@ describe('BookingList', () => {
 
     it('reloads when the booking was already removed (404)', () => {
       cancel.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404, error: { detail: 'Booking 1 was not found.' } })));
-      click('.cancel');
-      click('.confirm-yes');
+      confirmWithPin();
 
       expect(element.querySelector('[role="alert"]')?.textContent).toContain('Booking 1 was not found.');
       expect(changed).toHaveBeenCalledOnce();

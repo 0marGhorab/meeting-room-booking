@@ -16,7 +16,8 @@ public static class FrontendCors
         return services.AddCors(options => options.AddPolicy(PolicyName, policy => policy
             .WithOrigins(allowedOrigins)
             .WithMethods(HttpMethods.Get, HttpMethods.Post, HttpMethods.Delete)
-            .WithHeaders("Content-Type")
+            // X-Booking-Pin carries the PIN when cancelling a booking.
+            .WithHeaders("Content-Type", "X-Booking-Pin")
             // Lets the frontend read the URL of a newly created booking.
             .WithExposedHeaders("Location")));
     }

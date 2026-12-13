@@ -51,9 +51,10 @@ describe('BookingForm', () => {
     fixture.detectChanges();
   }
 
-  function fill(start: string, title = 'Planning', bookedBy = 'Test User') {
+  function fill(start: string, title = 'Planning', bookedBy = 'Test User', pin = '1234') {
     type('booking-title', title);
     type('booking-by', bookedBy);
+    type('booking-pin', pin);
     pick(start);
   }
 
@@ -94,15 +95,15 @@ describe('BookingForm', () => {
     expect(slotButton('19:00').textContent).toContain('to 20:00');
   });
 
-  it('hides slots that have already started today', () => {
-    render({ now: `${DAY}T10:30:00` });
+  it('hides hours that have ended today, but offers the one under way', () => {
+    render({ now: `${DAY}T10:06:00` });
 
-    expect(slotStarts()[0]).toBe('11:00');
-    expect(slotStarts()).not.toContain('10:00');
+    expect(slotStarts()[0]).toBe('10:00');
+    expect(slotStarts()).not.toContain('09:00');
   });
 
   it('says so when no slot is left on the day', () => {
-    render({ now: `${DAY}T19:05:00` });
+    render({ now: `${DAY}T20:00:00` });
 
     expect(slotButtons()).toEqual([]);
     expect(element.querySelector('.no-slots')?.textContent).toContain('No slots left on this day.');
@@ -175,6 +176,7 @@ describe('BookingForm', () => {
     render();
     type('booking-title', 'Workshop');
     type('booking-by', 'Test User');
+    type('booking-pin', '1234');
     ['14:00', '15:00'].forEach(pick);
     submit();
 
@@ -215,6 +217,26 @@ describe('BookingForm', () => {
     expect(submitButton().disabled).toBe(true);
   });
 
+  it('asks for a 4-digit PIN', () => {
+    render();
+    type('booking-pin', '12');
+
+    expect(errorsOf('booking-pin')).toEqual([BookingMessages.pinFormat]);
+    expect(element.querySelector('label[for="booking-pin"]')?.textContent).toContain('you need it to cancel');
+
+    type('booking-pin', '');
+    expect(errorsOf('booking-pin')).toEqual([BookingMessages.pinRequired]);
+  });
+
+  it('keeps only digits in the PIN, at most 4', () => {
+    render();
+    type('booking-pin', '1a2b3c4d5');
+
+    expect(element.querySelector<HTMLInputElement>('#booking-pin')!.value).toBe('1234');
+    expect(errorsOf('booking-pin')).toEqual([]);
+    expect(element.querySelector<HTMLInputElement>('#booking-pin')!.type).toBe('password');
+  });
+
   it('sends Cairo times as plain strings, without Z or an offset', () => {
     render();
     fill('09:00', 'Retro', 'Test User');
@@ -226,6 +248,7 @@ describe('BookingForm', () => {
       bookedBy: 'Test User',
       startTime: '2026-12-14T09:00:00',
       endTime: '2026-12-14T10:00:00',
+      pin: '1234',
     });
     const body = create.mock.calls[0][0] as CreateBookingRequest;
     expect(body.startTime).not.toContain('Z');
@@ -254,7 +277,8 @@ describe('BookingForm', () => {
     submit();
 
     expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 10, title: 'Standup' }));
-    expect(element.querySelector('.banner-success')?.textContent).toContain('Booked "Standup", 09:00–10:00.');
+    expect(element.querySelector('.banner-success')?.textContent).toContain('Booked "Standup", 09:00–10:00. Keep your PIN');
+    expect(element.querySelector<HTMLInputElement>('#booking-pin')!.value).toBe('');
     expect(element.querySelector<HTMLInputElement>('#booking-title')!.value).toBe('');
     expect(errorsOf('booking-title')).toEqual([]);
   });

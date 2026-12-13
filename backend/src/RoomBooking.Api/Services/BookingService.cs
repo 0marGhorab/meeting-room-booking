@@ -12,6 +12,7 @@ public sealed class BookingService(
     AppDbContext dbContext,
     BookingValidator validator,
     IRoomLockProvider roomLockProvider,
+    PinAttemptLimiter pinAttempts,
     IClock clock) : IBookingService
 {
     public const string OverlapMessage = "This room is already booked for the selected time.";
@@ -68,6 +69,7 @@ public sealed class BookingService(
                 StartTime = booking.StartTime,
                 EndTime = booking.EndTime,
                 CreatedAt = clock.OfficeNow,
+                PinHash = BookingPin.Hash(booking.Pin),
             };
 
             dbContext.Bookings.Add(entity);
@@ -81,10 +83,39 @@ public sealed class BookingService(
         }
     }
 
-    public async Task CancelAsync(int bookingId, CancellationToken cancellationToken)
+    public async Task CancelAsync(int bookingId, string? pin, CancellationToken cancellationToken)
     {
+        // Order: unknown booking (404), missing or malformed PIN (400), no PIN stored (403),
+        // locked after too many wrong PINs (429), wrong PIN (403).
+        var pinHash = await dbContext.Bookings
+            .Where(b => b.Id == bookingId)
+            .Select(b => new { b.PinHash })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw BookingNotFound(bookingId);
+
+        BookingValidator.ValidatePin(pin);
+
+        if (pinHash.PinHash is null)
+        {
+            throw new ForbiddenException(BookingErrors.NoPin);
+        }
+
+        if (pinAttempts.IsLockedOut(bookingId))
+        {
+            throw new TooManyAttemptsException(BookingErrors.TooManyWrongPins);
+        }
+
+        if (!BookingPin.Verify(pin!, pinHash.PinHash))
+        {
+            pinAttempts.RecordFailure(bookingId);
+            throw new ForbiddenException(BookingErrors.WrongPin);
+        }
+
+        pinAttempts.Reset(bookingId);
+
         // One atomic DELETE. No room lock is needed: removing a booking can only free a slot, never
         // create a double booking, and a create running at the same moment sees either state safely.
+        // 0 rows means someone else cancelled it in the meantime (with the right PIN).
         var deleted = await dbContext.Bookings
             .Where(b => b.Id == bookingId)
             .ExecuteDeleteAsync(cancellationToken);

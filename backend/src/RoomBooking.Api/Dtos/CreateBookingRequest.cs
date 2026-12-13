@@ -18,4 +18,7 @@ public sealed record CreateBookingRequest
 
     /// <summary>Office time (Africa/Cairo), e.g. <c>2026-12-14T10:00</c>. A value with an offset is converted.</summary>
     public DateTime? EndTime { get; init; }
+
+    /// <summary>4 digits chosen by the person booking, e.g. <c>"0427"</c>. Needed to cancel the booking; never returned.</summary>
+    public string? Pin { get; init; }
 }

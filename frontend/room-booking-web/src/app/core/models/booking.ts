@@ -19,4 +19,6 @@ export interface CreateBookingRequest {
   bookedBy: string;
   startTime: string;
   endTime: string;
+  /** 4 digits chosen by the person booking; needed to cancel. The API never returns it. */
+  pin: string;
 }

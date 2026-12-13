@@ -20,4 +20,10 @@ public class Booking
 
     /// <summary>Set by the server when the booking is created; never taken from the client.</summary>
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>
+    /// Salted hash of the 4-digit PIN needed to cancel the booking (see <c>BookingPin</c>); never returned
+    /// by the API. Null only for bookings made before PINs existed, which cannot be cancelled through the API.
+    /// </summary>
+    public string? PinHash { get; set; }
 }

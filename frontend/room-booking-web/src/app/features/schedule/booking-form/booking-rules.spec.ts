@@ -48,8 +48,13 @@ describe('checkBookingTimes', () => {
     expect(check('20:00', '21:00').endTime).toEqual([BookingMessages.outsideHours]);
   });
 
-  it('rejects a start in the past (Cairo time)', () => {
-    expect(check('09:00', '10:00', '2026-12-14T09:01:00').startTime).toEqual([BookingMessages.inPast]);
+  it('rejects a start before the current hour (Cairo time)', () => {
+    expect(check('09:00', '10:00', '2026-12-14T10:06:00').startTime).toEqual([BookingMessages.inPast]);
+  });
+
+  it('accepts the hour already under way, e.g. 10:00 at 10:06', () => {
+    expect(check('10:00', '11:00', '2026-12-14T10:06:00').startTime).toEqual([]);
+    expect(check('10:00', '12:00', '2026-12-14T10:59:59').startTime).toEqual([]);
   });
 
   it('accepts a start at the current minute', () => {
@@ -61,7 +66,7 @@ describe('checkBookingTimes', () => {
   });
 
   it('reports every broken rule at once', () => {
-    const errors = check('07:00', '21:00', '2026-12-14T07:30:00');
+    const errors = check('07:00', '21:00', '2026-12-14T08:30:00');
 
     expect(errors.startTime).toEqual([BookingMessages.inPast, BookingMessages.outsideHours]);
     expect(errors.endTime).toEqual([BookingMessages.outsideHours, BookingMessages.tooLong]);
@@ -82,9 +87,11 @@ describe('slots', () => {
     expect(MAX_SLOTS).toBe(4);
   });
 
-  it('leaves out slots that have started (Cairo now), but keeps one starting this very minute', () => {
+  it('leaves out slots that have ended (Cairo now), but keeps the one under way', () => {
     expect(upcomingSlots('2026-12-14', '2026-12-14T17:00:00')).toEqual(['17:00', '18:00', '19:00']);
-    expect(upcomingSlots('2026-12-14', '2026-12-14T17:00:01')).toEqual(['18:00', '19:00']);
+    expect(upcomingSlots('2026-12-14', '2026-12-14T17:59:59')).toEqual(['17:00', '18:00', '19:00']);
+    expect(upcomingSlots('2026-12-14', '2026-12-14T18:00:00')).toEqual(['18:00', '19:00']);
+    expect(upcomingSlots('2026-12-14', '2026-12-14T20:00:00')).toEqual([]);
     expect(upcomingSlots('2026-12-15', '2026-12-14T17:00:00')).toEqual(SLOT_STARTS);
     expect(upcomingSlots('2026-12-13', '2026-12-14T07:00:00')).toEqual([]);
   });

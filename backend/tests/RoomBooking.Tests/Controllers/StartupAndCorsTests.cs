@@ -60,6 +60,20 @@ public class StartupAndCorsTests : IDisposable
     }
 
     [Fact]
+    public async Task Preflight_ForDeleteWithPinHeader_FromAllowedOrigin_IsAllowed()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Options, "/api/bookings/1");
+        request.Headers.Add("Origin", FrontendOrigin);
+        request.Headers.Add("Access-Control-Request-Method", "DELETE");
+        request.Headers.Add("Access-Control-Request-Headers", "x-booking-pin");
+
+        var response = await _client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Contains("x-booking-pin", response.Headers.GetValues("Access-Control-Allow-Headers").Single(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Preflight_ForJsonPost_FromAllowedOrigin_IsAllowed()
     {
         var request = new HttpRequestMessage(HttpMethod.Options, "/api/bookings");
@@ -104,7 +118,7 @@ public class StartupAndCorsTests : IDisposable
             Content = JsonContent.Create(new
             {
                 roomId = 1, title = "Demo", bookedBy = "test.user@example.com",
-                startTime = "2026-12-14T10:00", endTime = "2026-12-14T11:00",
+                startTime = "2026-12-14T10:00", endTime = "2026-12-14T11:00", pin = "1234",
             }),
         };
         request.Headers.Add("Origin", FrontendOrigin);
