@@ -118,19 +118,76 @@ describe('BookingForm', () => {
     expect(slotButton('11:00').disabled).toBe(false);
   });
 
+  const pickedSlots = () =>
+    Array.from(element.querySelectorAll('button.slot[aria-pressed="true"] .slot-time')).map((e) => e.textContent?.trim());
+  const pill = () => element.querySelector('.duration-pill')?.textContent?.trim();
+
   it('picking a slot selects it and sets the end one hour later', () => {
     render();
     pick('14:00');
 
     expect(pickedSlot()).toBe('14:00');
-    expect(element.querySelector('.duration-pill')?.textContent).toContain('14:00–15:00');
+    expect(pill()).toBe('14:00–15:00 · 1 h');
   });
 
-  it('prefills the slot passed in, e.g. from a room suggestion', () => {
-    render({ start: '09:00', end: '10:00' });
+  it('picks several hours in a row: neighbouring slots extend the selection on either side', () => {
+    render();
+    pick('11:00');
+    pick('12:00');
+    pick('10:00');
 
-    expect(pickedSlot()).toBe('09:00');
-    expect(element.querySelector('.duration-pill')?.textContent).toContain('09:00–10:00');
+    expect(pickedSlots()).toEqual(['10:00', '11:00', '12:00']);
+    expect(pill()).toBe('10:00–13:00 · 3 h');
+  });
+
+  it('stops at 4 hours and says so', () => {
+    render();
+    ['09:00', '10:00', '11:00', '12:00', '13:00'].forEach(pick);
+
+    expect(pickedSlots()).toEqual(['09:00', '10:00', '11:00', '12:00']);
+    expect(element.querySelector('.hint')?.textContent).toContain('Up to 4 hours per booking.');
+  });
+
+  it('shrinks from either end, clears the last one, and starts over on a slot that is not next to it', () => {
+    render();
+    ['09:00', '10:00', '11:00'].forEach(pick);
+
+    pick('11:00');
+    expect(pickedSlots()).toEqual(['09:00', '10:00']);
+    pick('09:00');
+    expect(pickedSlots()).toEqual(['10:00']);
+    pick('15:00');
+    expect(pickedSlots()).toEqual(['15:00']);
+    pick('15:00');
+    expect(pickedSlots()).toEqual([]);
+  });
+
+  it('cannot stretch a selection across a booked slot', () => {
+    render({ bookings: [existing('11:00', '12:00')] });
+    pick('10:00');
+    pick('12:00');
+
+    // 12:00 is not next to 10:00 (11:00 is booked), so it starts a new selection.
+    expect(pickedSlots()).toEqual(['12:00']);
+  });
+
+  it('sends a multi-hour selection as one booking', () => {
+    render();
+    type('booking-title', 'Workshop');
+    type('booking-by', 'Test User');
+    ['14:00', '15:00'].forEach(pick);
+    submit();
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ startTime: '2026-12-14T14:00:00', endTime: '2026-12-14T16:00:00' }),
+    );
+  });
+
+  it('prefills the slots passed in, e.g. from a room suggestion', () => {
+    render({ start: '09:00', end: '11:00' });
+
+    expect(pickedSlots()).toEqual(['09:00', '10:00']);
+    expect(pill()).toBe('09:00–11:00 · 2 h');
   });
 
   it('ignores malformed prefilled times', () => {

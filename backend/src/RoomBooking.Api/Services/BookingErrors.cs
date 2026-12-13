@@ -28,5 +28,5 @@ public static class BookingErrors
     public static readonly string OutsideWorkingHours =
         $"Bookings must be between {BookingRules.OpeningTime:HH\\:mm} and {BookingRules.ClosingTime:HH\\:mm}.";
     public const string StartNotOnSlot = "Start time must be on the hour, e.g. 09:00.";
-    public const string NotOneSlot = "Booking must be exactly 1 hour long.";
+    public const string NotWholeSlots = "Booking must last whole hours, e.g. 09:00 to 11:00.";
 }

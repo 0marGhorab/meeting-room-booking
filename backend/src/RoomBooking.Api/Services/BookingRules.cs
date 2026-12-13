@@ -7,6 +7,9 @@ public static class BookingRules
     public static readonly TimeOnly ClosingTime = new(20, 0);
     public static readonly TimeSpan MaxDuration = TimeSpan.FromHours(4);
 
-    /// <summary>Every booking is one fixed slot of this length that starts on a slot boundary (08:00, 09:00, ...).</summary>
+    /// <summary>
+    /// Bookings are made of consecutive slots of this length: they start on a slot boundary (08:00, 09:00, ...)
+    /// and last a whole number of slots, up to <see cref="MaxDuration"/>.
+    /// </summary>
     public static readonly TimeSpan SlotLength = TimeSpan.FromHours(1);
 }

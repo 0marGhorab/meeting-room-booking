@@ -210,3 +210,10 @@
     display: none;
   }
 }
+
+.slot-summary {
+  margin: -0.35rem 0 0.75rem;
+  color: var(--ink-3);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}

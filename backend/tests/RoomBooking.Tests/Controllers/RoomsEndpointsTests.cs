@@ -147,7 +147,7 @@ public class RoomsEndpointsTests : IDisposable
 
         var errors = await ReadValidationErrorsAsync(response);
         Assert.Equal(["Start time must be on the hour, e.g. 09:00."], errors["startTime"]);
-        Assert.Equal(["Booking must be exactly 1 hour long.", "Bookings must be between 08:00 and 20:00."], errors["endTime"]);
+        Assert.Equal(["Booking must last whole hours, e.g. 09:00 to 11:00.", "Bookings must be between 08:00 and 20:00."], errors["endTime"]);
     }
 
     private sealed class OrderOf(params string[] order) : IComparer<string>

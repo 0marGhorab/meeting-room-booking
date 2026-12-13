@@ -5,17 +5,19 @@ import { ApiError } from '../../../core/models/api-error';
 import { Booking } from '../../../core/models/booking';
 import { BookingService } from '../../../core/services/booking.service';
 import { toApiError } from '../../../core/utils/api-error';
-import { buildDateTime, timeOfDay } from '../../../core/utils/office-time';
+import { buildDateTime, formatDuration, minutesOfDay, timeOfDay } from '../../../core/utils/office-time';
 import { ZoneWarning } from '../../../shared/zone-warning/zone-warning';
 import {
   BOOKED_BY_MAX_LENGTH,
   BookingMessages,
   CLOSING_TIME,
+  MAX_SLOTS,
   OPENING_TIME,
   TITLE_MAX_LENGTH,
   TimeErrors,
   bookingTimesValidator,
   requiredText,
+  slotCount,
   slotEnd,
   upcomingSlots,
 } from './booking-rules';
@@ -40,8 +42,8 @@ const REQUIRED_MESSAGES: Record<Field, string> = {
 };
 
 /**
- * Books the room for the selected day. The time is one fixed 1-hour slot picked from the day's
- * remaining slots (08:00 to 19:00 starts); times are shown and sent as Cairo office time.
+ * Books the room for the selected day. The time is 1 to 4 consecutive 1-hour slots picked from the
+ * day's remaining slots (08:00 to 19:00 starts); times are shown and sent as Cairo office time.
  */
 @Component({
   selector: 'app-booking-form',
@@ -69,6 +71,7 @@ export class BookingForm {
 
   protected readonly opening = OPENING_TIME;
   protected readonly closing = CLOSING_TIME;
+  protected readonly maxSlots = MAX_SLOTS;
 
   protected readonly form = inject(FormBuilder).nonNullable.group(
     {
@@ -86,6 +89,8 @@ export class BookingForm {
   protected readonly submitting = signal(false);
   protected readonly banner = signal<ApiError | null>(null);
   protected readonly success = signal<string | null>(null);
+  /** Shown after trying to grow the selection past the 4-hour limit. */
+  protected readonly limitReached = signal(false);
 
   constructor() {
     // The "not in the past" rule depends on the selected day: re-check when it changes.
@@ -95,11 +100,12 @@ export class BookingForm {
     });
 
     effect(() => {
-      // A prefilled start (e.g. from a room suggestion) picks its slot; the end always follows from it.
+      // Prefilled times (e.g. from a room suggestion) select those slots; without a usable end, one slot.
       const startTime = this.initialStart();
-      this.initialEnd();
+      const end = this.initialEnd();
       if (startTime && TIME_PATTERN.test(startTime)) {
-        this.form.patchValue({ startTime, endTime: slotEnd(startTime) });
+        const endTime = end && TIME_PATTERN.test(end) && end > startTime ? end : slotEnd(startTime);
+        this.form.patchValue({ startTime, endTime });
       }
     });
   }
@@ -117,12 +123,50 @@ export class BookingForm {
     });
   }
 
-  protected selectedStart(): string {
-    return this.form.controls.startTime.value;
+  protected isSelected(slot: Slot): boolean {
+    const { startTime, endTime } = this.form.getRawValue();
+    return !!startTime && !!endTime && slot.start >= startTime && slot.end <= endTime;
   }
 
+  /** "10:00–12:00 · 2 h" for the selected range, or null when nothing is selected. */
+  protected selectionLabel(): string | null {
+    const { startTime, endTime } = this.form.getRawValue();
+    if (!startTime || !endTime) {
+      return null;
+    }
+    const duration = minutesOfDay(endTime) - minutesOfDay(startTime);
+    return duration > 0 ? `${startTime}–${endTime} · ${formatDuration(duration)}` : `${startTime}–${endTime}`;
+  }
+
+  /**
+   * A click on a slot: starts a selection; a slot right before or after the selection extends it (up
+   * to 4 hours); the first or last selected slot shrinks it (the only one clears it); any other slot
+   * starts a new selection there. Booked slots are disabled, so a selection never spans a booking.
+   */
   protected pick(start: string): void {
-    this.form.patchValue({ startTime: start, endTime: slotEnd(start) });
+    const { startTime, endTime } = this.form.getRawValue();
+    const end = slotEnd(start);
+    this.limitReached.set(false);
+
+    let range: [string, string] | null = [start, end];
+    if (startTime && endTime) {
+      if (start === startTime && end === endTime) {
+        range = null;
+      } else if (start === startTime) {
+        range = [end, endTime];
+      } else if (end === endTime) {
+        range = [startTime, start];
+      } else if (end === startTime || start === endTime) {
+        const grown: [string, string] = end === startTime ? [start, endTime] : [startTime, end];
+        if (slotCount(...grown) > MAX_SLOTS) {
+          this.limitReached.set(true);
+          return;
+        }
+        range = grown;
+      }
+    }
+
+    this.form.patchValue({ startTime: range?.[0] ?? '', endTime: range?.[1] ?? '' });
     this.form.controls.startTime.markAsTouched();
     this.form.controls.endTime.markAsTouched();
   }

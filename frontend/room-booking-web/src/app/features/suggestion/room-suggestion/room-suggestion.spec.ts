@@ -49,8 +49,17 @@ describe('RoomSuggestion', () => {
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
   }
-  function search(start = '09:00', people = '5') {
+  const hourOptions = () =>
+    Array.from(element.querySelectorAll<HTMLOptionElement>('#suggest-hours option')).map((o) => o.textContent?.trim());
+  function chooseHours(label: string) {
+    const select = element.querySelector<HTMLSelectElement>('#suggest-hours')!;
+    select.selectedIndex = Array.from(select.options).findIndex((o) => o.textContent?.trim() === label);
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  }
+  function search(start = '09:00', people = '5', hours = '') {
     if (start) chooseSlot(start);
+    if (hours) chooseHours(hours);
     type('suggest-attendees', people);
     element.querySelector('form')!.dispatchEvent(new Event('submit'));
     fixture.detectChanges();
@@ -130,15 +139,30 @@ describe('RoomSuggestion', () => {
     openPanel();
 
     expect(slotOptions()).toHaveLength(12);
-    expect(slotOptions()[0]).toBe('08:00 – 09:00');
-    expect(slotOptions()[11]).toBe('19:00 – 20:00');
+    expect(slotOptions()[0]).toBe('08:00');
+    expect(slotOptions()[11]).toBe('19:00');
+  });
+
+  it('searches for several hours in a row, never past closing time', () => {
+    render();
+    openPanel();
+    expect(hourOptions()).toEqual(['1 hour', '2 hours', '3 hours', '4 hours']);
+
+    search('10:00', '5', '3 hours');
+    expect(findAvailable).toHaveBeenCalledWith('2026-12-14', '10:00', '13:00', 5);
+    expect(element.querySelector('.slot-summary')?.textContent).toContain('10:00 – 13:00');
+
+    // From 18:00 only 2 hours fit; the chosen 3 hours shrink to 2.
+    chooseSlot('18:00');
+    expect(hourOptions()).toEqual(['1 hour', '2 hours']);
+    expect(element.querySelector('.slot-summary')?.textContent).toContain('18:00 – 20:00');
   });
 
   it('leaves out slots that have already started on the chosen day', () => {
     now = '2026-12-14T16:20:00';
     render();
     openPanel();
-    expect(slotOptions()).toEqual(['17:00 – 18:00', '18:00 – 19:00', '19:00 – 20:00']);
+    expect(slotOptions()).toEqual(['17:00', '18:00', '19:00']);
 
     type('suggest-date', '2026-12-15');
     expect(slotOptions()).toHaveLength(12);

@@ -13,16 +13,29 @@
         <label for="suggest-date">Day</label>
         <input id="suggest-date" type="date" formControlName="date" />
       </div>
-      <div class="row">
-        <label for="suggest-slot">Time slot <span class="label-note">· Cairo · 1 hour</span></label>
-        @let options = slotOptions();
-        <select id="suggest-slot" formControlName="startTime">
-          <option value="" disabled>{{ options.length ? 'Pick a slot' : 'No slots left on this day' }}</option>
-          @for (slot of options; track slot) {
-            <option [value]="slot">{{ slot }} – {{ slotEnd(slot) }}</option>
-          }
-        </select>
+      <div class="row two">
+        <div>
+          <label for="suggest-slot">From <span class="label-note">· Cairo</span></label>
+          @let options = slotOptions();
+          <select id="suggest-slot" formControlName="startTime">
+            <option value="" disabled>{{ options.length ? 'Pick a slot' : 'No slots left on this day' }}</option>
+            @for (slot of options; track slot) {
+              <option [value]="slot">{{ slot }}</option>
+            }
+          </select>
+        </div>
+        <div>
+          <label for="suggest-hours">For</label>
+          <select id="suggest-hours" formControlName="hours">
+            @for (count of hourOptions(); track count) {
+              <option [ngValue]="count">{{ count }} {{ count === 1 ? 'hour' : 'hours' }}</option>
+            }
+          </select>
+        </div>
       </div>
+      @if (form.controls.endTime.value; as end) {
+        <p class="slot-summary">{{ form.controls.startTime.value }} – {{ end }}</p>
+      }
       <div class="row">
         <label for="suggest-attendees">Number of people</label>
         <input id="suggest-attendees" type="number" formControlName="attendees" min="1" [max]="maxAttendees" />

@@ -204,12 +204,9 @@ public class BookingValidatorTests
     // ---- Rule 4: at most 4 hours ------------------------------------------------------------
 
     [Fact]
-    public void ExactlyFourHours_IsNotTooLong_ButIsNotOneSlot()
+    public void ExactlyFourHours_IsAccepted()
     {
-        var errors = ValidationErrors(Request("09:00", "13:00"));
-
-        Assert.Equal([NotOneSlot], errors[EndTimeField]);
-        Assert.Single(errors);
+        _validator.Validate(Request("09:00", "13:00"));
     }
 
     [Fact]
@@ -221,7 +218,16 @@ public class BookingValidatorTests
         Assert.Single(errors);
     }
 
-    // ---- Fixed one-hour slots ---------------------------------------------------------------
+    // ---- Whole one-hour slots ---------------------------------------------------------------
+
+    [Theory]
+    [InlineData("09:00", "10:00")]
+    [InlineData("09:00", "11:00")]
+    [InlineData("16:00", "20:00")]
+    public void ConsecutiveWholeHours_AreAccepted(string start, string end)
+    {
+        _validator.Validate(Request(start, end));
+    }
 
     [Theory]
     [InlineData("09:30", "10:30")]
@@ -238,12 +244,12 @@ public class BookingValidatorTests
     [InlineData("09:00", "09:30")]
     [InlineData("09:00", "09:59")]
     [InlineData("09:00", "10:01")]
-    [InlineData("09:00", "11:00")]
-    public void NotExactlyOneHour_IsRejectedOnEndTime(string start, string end)
+    [InlineData("09:00", "11:30")]
+    public void NotWholeHours_IsRejectedOnEndTime(string start, string end)
     {
         var errors = ValidationErrors(Request(start, end));
 
-        Assert.Equal([NotOneSlot], errors[EndTimeField]);
+        Assert.Equal([NotWholeSlots], errors[EndTimeField]);
         Assert.Single(errors);
     }
 
@@ -253,7 +259,7 @@ public class BookingValidatorTests
         var exception = Assert.Throws<ValidationException>(() => _validator.ValidateSlot(At("09:15"), At("11:00")));
 
         Assert.Equal([StartNotOnSlot], exception.Errors[StartTimeField]);
-        Assert.Equal([NotOneSlot], exception.Errors[EndTimeField]);
+        Assert.Equal([NotWholeSlots], exception.Errors[EndTimeField]);
     }
 
     // ---- Several rules at once --------------------------------------------------------------
@@ -277,7 +283,7 @@ public class BookingValidatorTests
         Assert.Equal("Bookings must be between 08:00 and 20:00.", OutsideWorkingHours);
         Assert.Equal("Booking cannot be longer than 4 hours.", TooLong);
         Assert.Equal("Start time must be on the hour, e.g. 09:00.", StartNotOnSlot);
-        Assert.Equal("Booking must be exactly 1 hour long.", NotOneSlot);
+        Assert.Equal("Booking must last whole hours, e.g. 09:00 to 11:00.", NotWholeSlots);
         Assert.Equal("Title cannot be longer than 100 characters.", TitleTooLong);
         Assert.Equal("Booked by cannot be longer than 254 characters.", BookedByTooLong);
     }

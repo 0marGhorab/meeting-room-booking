@@ -31,13 +31,13 @@ public class EndToEndTests : IDisposable
         var rooms = await _client.GetFromJsonAsync<JsonElement>("/api/rooms");
         var roomId = rooms[2].GetProperty("id").GetInt32();
 
-        var created = await PostAsync(roomId, "2026-12-14T13:00", "2026-12-14T14:00");
+        var created = await PostAsync(roomId, "2026-12-14T13:00", "2026-12-14T15:00");
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
 
         var schedule = await GetScheduleAsync(roomId, "2026-12-14");
         var booking = Assert.Single(schedule.EnumerateArray());
         Assert.Equal("2026-12-14T13:00:00", booking.GetProperty("startTime").GetString());
-        Assert.Equal("2026-12-14T14:00:00", booking.GetProperty("endTime").GetString());
+        Assert.Equal("2026-12-14T15:00:00", booking.GetProperty("endTime").GetString());
 
         var cancelled = await _client.DeleteAsync($"/api/bookings/{booking.GetProperty("id").GetInt32()}");
         Assert.Equal(HttpStatusCode.NoContent, cancelled.StatusCode);
@@ -55,7 +55,7 @@ public class EndToEndTests : IDisposable
         { "2026-12-14T19:00", "2026-12-15T09:00", EndTimeField, NotSameDay },
         { "2026-12-14T09:00", "2026-12-14T13:01", EndTimeField, TooLong },
         { "2026-12-14T09:30", "2026-12-14T10:30", StartTimeField, StartNotOnSlot },
-        { "2026-12-14T09:00", "2026-12-14T10:30", EndTimeField, NotOneSlot },
+        { "2026-12-14T09:00", "2026-12-14T10:30", EndTimeField, NotWholeSlots },
     };
 
     [Theory]

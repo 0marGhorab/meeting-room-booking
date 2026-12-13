@@ -7,8 +7,10 @@ import { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
 export const OPENING_TIME = '08:00';
 export const CLOSING_TIME = '20:00';
 export const MAX_DURATION_MINUTES = 4 * 60;
-/** Bookings are fixed slots of this length that start on the hour. */
+/** Bookings are made of consecutive slots of this length that start on the hour. */
 export const SLOT_MINUTES = 60;
+/** The most slots one booking can take (the 4-hour limit). */
+export const MAX_SLOTS = MAX_DURATION_MINUTES / SLOT_MINUTES;
 export const TITLE_MAX_LENGTH = 100;
 export const BOOKED_BY_MAX_LENGTH = 254;
 
@@ -24,7 +26,7 @@ export const BookingMessages = {
   inPast: 'Booking start time cannot be in the past.',
   outsideHours: `Bookings must be between ${OPENING_TIME} and ${CLOSING_TIME}.`,
   startNotOnSlot: 'Start time must be on the hour, e.g. 09:00.',
-  notOneSlot: 'Booking must be exactly 1 hour long.',
+  notWholeSlots: 'Booking must last whole hours, e.g. 09:00 to 11:00.',
   slotRequired: 'Pick a time slot.',
 } as const;
 
@@ -37,9 +39,14 @@ const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.sl
 const pad = (n: number) => String(n).padStart(2, '0');
 const toTime = (total: number) => `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
 
-/** The end (`HH:mm`) of the slot that starts at `start`. */
-export function slotEnd(start: string): string {
-  return toTime(minutes(start) + SLOT_MINUTES);
+/** The end (`HH:mm`) of `count` consecutive slots starting at `start` (one slot by default). */
+export function slotEnd(start: string, count = 1): string {
+  return toTime(minutes(start) + count * SLOT_MINUTES);
+}
+
+/** How many slots fit from `start` to `end` (`HH:mm`). */
+export function slotCount(start: string, end: string): number {
+  return (minutes(end) - minutes(start)) / SLOT_MINUTES;
 }
 
 /** Every slot start of a working day: 08:00, 09:00, ..., 19:00 (the last slot ends at closing time). */
@@ -57,7 +64,7 @@ export function upcomingSlots(date: string, now: string): string[] {
  * Every rule broken by a start/end pair (`HH:mm`) on `date` (`yyyy-MM-dd`), given the current
  * Cairo time `now` (`yyyy-MM-ddTHH:mm:ss`). Like the API it reports all problems at once, and
  * skips a rule that only makes sense once another one passes (no duration check if end <= start,
- * no "not one slot" message for a booking that is already too long).
+ * no "not whole hours" message for a booking that is already too long).
  */
 export function checkBookingTimes(date: string, start: string, end: string, now: string): TimeErrors {
   const errors: TimeErrors = { startTime: [], endTime: [] };
@@ -84,8 +91,8 @@ export function checkBookingTimes(date: string, start: string, end: string, now:
       errors.endTime.push(BookingMessages.endNotAfterStart);
     } else if (duration > MAX_DURATION_MINUTES) {
       errors.endTime.push(BookingMessages.tooLong);
-    } else if (duration !== SLOT_MINUTES) {
-      errors.endTime.push(BookingMessages.notOneSlot);
+    } else if (duration % SLOT_MINUTES !== 0) {
+      errors.endTime.push(BookingMessages.notWholeSlots);
     }
   }
 

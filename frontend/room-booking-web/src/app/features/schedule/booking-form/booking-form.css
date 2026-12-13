@@ -143,3 +143,8 @@
   color: var(--ink-2);
   font-size: 0.88rem;
 }
+
+.hint-limit {
+  color: var(--accent-ink);
+  font-weight: 600;
+}

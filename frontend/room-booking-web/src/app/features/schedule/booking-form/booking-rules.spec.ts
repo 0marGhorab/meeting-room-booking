@@ -1,4 +1,4 @@
-import { BookingMessages, SLOT_STARTS, checkBookingTimes, slotEnd, upcomingSlots } from './booking-rules';
+import { BookingMessages, MAX_SLOTS, SLOT_STARTS, checkBookingTimes, slotCount, slotEnd, upcomingSlots } from './booking-rules';
 
 describe('checkBookingTimes', () => {
   const date = '2026-12-14';
@@ -17,17 +17,18 @@ describe('checkBookingTimes', () => {
     expect(check('11:00', '10:00').endTime).toEqual([BookingMessages.endNotAfterStart]);
   });
 
-  it('reports exactly 4 hours as not one slot (it is not too long)', () => {
-    expect(check('09:00', '13:00').endTime).toEqual([BookingMessages.notOneSlot]);
+  it('accepts 1 to 4 whole hours', () => {
+    expect(check('09:00', '11:00')).toEqual({ startTime: [], endTime: [] });
+    expect(check('09:00', '13:00')).toEqual({ startTime: [], endTime: [] });
   });
 
   it('rejects a start that is not on the hour', () => {
     expect(check('09:30', '10:30').startTime).toEqual([BookingMessages.startNotOnSlot]);
   });
 
-  it('rejects a booking that is not exactly 1 hour', () => {
-    expect(check('09:00', '09:30').endTime).toEqual([BookingMessages.notOneSlot]);
-    expect(check('09:00', '11:00').endTime).toEqual([BookingMessages.notOneSlot]);
+  it('rejects a booking that does not last whole hours', () => {
+    expect(check('09:00', '09:30').endTime).toEqual([BookingMessages.notWholeSlots]);
+    expect(check('09:00', '11:30').endTime).toEqual([BookingMessages.notWholeSlots]);
   });
 
   it('rejects more than 4 hours', () => {
@@ -76,6 +77,9 @@ describe('slots', () => {
     expect(SLOT_STARTS).toEqual(['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00']);
     expect(slotEnd('08:00')).toBe('09:00');
     expect(slotEnd('19:00')).toBe('20:00');
+    expect(slotEnd('10:00', 3)).toBe('13:00');
+    expect(slotCount('10:00', '13:00')).toBe(3);
+    expect(MAX_SLOTS).toBe(4);
   });
 
   it('leaves out slots that have started (Cairo now), but keeps one starting this very minute', () => {
