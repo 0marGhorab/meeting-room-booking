@@ -446,3 +446,128 @@ A warm, editorial look ("Cairo lobby") instead of a default admin style, built w
 - **Smarter suggestions:** offer the nearest free time when no room fits, or let the user pick a floor.
 - **docker-compose** to run the API and the built frontend with one command.
 - i18n (Arabic, right-to-left) and a full accessibility audit (screen reader pass, focus management when the suggestion panel opens).
+
+---
+
+## Project vision
+
+The assessment version is complete. It covers the rooms list, a room's schedule for a day, booking with every rule enforced on the server, no overlaps (even under concurrent requests), cancelling, and the optional "find a free room" extra. This section describes where the product would go next.
+
+Smaller technical improvements are listed in the Backend and Frontend sections above. They are not repeated here.
+
+### Not done in this version
+
+None of these is a booking feature, but a production release would need them first:
+
+| Missing | Why it matters | Planned in |
+|---|---|---|
+| Docker / `docker-compose` | Run the API and the built frontend with one command, on any machine | Phase 0 |
+| A CI pipeline (GitHub Actions running both test suites and the build on each push) | Today the tests only run when someone runs them by hand | Phase 0 |
+| End-to-end tests in a real browser (Playwright) | Unit and API tests don't exercise layout or the full click path | Phase 0 |
+| Health endpoint, structured logs and metrics | There is no way to see whether the API is up or what it is doing | Phase 0 |
+| Accounts | A 4-digit PIN is the only protection, and a forgotten PIN can't be recovered | Phase 1 |
+
+### Roadmap
+
+The phases are ordered by dependency: each one needs the one before it.
+
+| Phase | Theme | Contents | Depends on |
+|---|---|---|---|
+| **0** | Foundation | PostgreSQL with EF Core migrations, Docker, CI, Playwright, health and logging | — |
+| **1** | Who is booking | Accounts and roles (Admin / Booking Manager / User), an audit log, "My bookings", edit and reschedule | Phase 0 (a real database) |
+| **2** | The office as data | Working hours and rooms managed in the app, events and days off | Phase 1 (only admins may change them) |
+| **3** | Seeing and remembering | A calendar of all bookings, reminder notifications, live updates | Phases 1–2 (who to notify, which days are open) |
+| **4** | Insight | Admin dashboards with analytics and logs (Chart.js) | Phases 1–3 (the audit log and data collected since) |
+| **5** | Extras | Check-in and auto-release, recurring bookings, room equipment, Outlook / Google Calendar sync, Arabic (RTL) | Each lists its own needs below |
+
+Each feature below follows the same layout: what it is, the decision, the reason for it, and the alternatives that were rejected and why.
+
+### 1. Accounts and roles: Admin, Booking Manager, User
+
+| | **User** | **Booking Manager** | **Admin** |
+|---|---|---|---|
+| See rooms, schedules and the calendar | Yes | Yes | Yes |
+| Book a room | For themselves | For themselves or on behalf of anyone | Same as Booking Manager |
+| Edit or cancel a booking | Their own only | Any booking in the rooms they manage | Any booking |
+| Add events and days off | No | For the rooms they manage | Office-wide |
+| Manage rooms, working hours and rules | No | No | Yes |
+| Dashboards and audit log | Their own history | Their rooms | Everything |
+| Assign roles | No | No | Yes |
+
+A Booking Manager is someone like a receptionist or an office manager. They run the rooms day to day: book on behalf of visitors, move meetings, and clear no-shows. They cannot change the system itself.
+
+| Decision | Why | Alternatives and why not |
+|---|---|---|
+| Sign in with the company's identity provider, **OpenID Connect single sign-on** (e.g. Microsoft Entra ID or Google Workspace) | Employees already have company accounts. The app stores no passwords, and leavers lose access automatically. | **Own username and password (ASP.NET Core Identity):** the app would need password storage, resets, lockout and MFA, all of which the company already has. It stays an option for a company without SSO. **Keep the PIN:** it identifies nobody, and a forgotten PIN can't be recovered. |
+| Roles come from **groups in the identity provider**, read from the token as claims | Roles are managed where people are already managed. Nobody has to keep a second list in sync. | **A roles table in our database:** this works, but it is one more place to forget to remove someone. It is the fallback if the identity provider has no groups. |
+| The API enforces permissions with **policies** (`[Authorize(Policy = "CanManageRoom")]`) plus a check that the booking belongs to the user or to a room they manage. The frontend only hides what the user can't do. | The server is the authority, as it already is for booking rules. Hiding a button is convenience, not security. | **Checks only in the frontend (route guards):** anyone can call the API directly, so this would protect nothing. |
+| `BookedBy` becomes a **user id**, and the PIN is removed. An admin can clean up bookings made before accounts. | A booking always belongs to a real person, who can be notified. | **Keep free text next to the account:** two sources of truth for the same thing. |
+| Every create, edit and cancel writes an **audit log** row: who, what, when, before and after | Needed to answer "who cancelled my meeting?" and to feed the dashboards. | **Rely on application logs:** logs rotate, are hard to query, and are not meant for users. |
+
+This phase also adds **edit and reschedule** (`PUT /api/bookings/{id}`), which today means cancelling and booking again. It reuses the same validator, and the overlap check excludes the booking being moved. It also adds a **"My bookings" page**.
+
+### 2. More working hours and rooms, managed in the app
+
+| Decision | Why | Alternatives and why not |
+|---|---|---|
+| Working hours, slot length and the maximum length move from `BookingRules` constants into an **office settings table**, with optional **per-room overrides** (e.g. a training room open 07:00–22:00) | Admins change them from the admin area, with no deploy. Different rooms can keep different hours. | **`appsettings.json`:** still needs a restart or a deploy, and can't differ per room. **Keep the constants:** every change is a code change. |
+| The frontend reads the rules from a **`GET /api/settings`** endpoint instead of copying them in `booking-rules.ts` | Removes the duplication listed under known limitations. The slot grid follows the server automatically. | **Generate the rules from OpenAPI at build time:** still needs a rebuild whenever an admin changes the hours. |
+| Admins add, edit and **deactivate** rooms (name, floor, capacity, equipment, photo). Rooms are never hard-deleted. | Bookings reference rooms, and past bookings must keep their room for history and analytics. | **Hard delete:** it would delete or orphan the history. |
+| When hours shrink, or a room is deactivated, **existing bookings that no longer fit are listed** for the admin to move or cancel, with a notification to the owners. Nothing is cancelled silently. | Changing a rule must not erase meetings people rely on. | **Reject the change while bookings exist:** this blocks legitimate changes. **Auto-cancel them:** surprises users. |
+
+Nothing in the overlap check or the per-room lock changes: they don't depend on the hours.
+
+### 3. Events and days off
+
+| Decision | Why | Alternatives and why not |
+|---|---|---|
+| A **closure** entity (date range, whole office or specific rooms, reason such as "Eid al-Fitr" or "Maintenance"). The validator rejects bookings in a closure, and the schedule and calendar show it. | Days off become data an admin enters each year. The booking rules stay in one place. | **Hard-code public holidays:** Egyptian holidays follow the Islamic calendar and move every year, and a company also has its own days off. **An external holiday API:** a runtime dependency, and it still can't know company-specific closures. |
+| An **event** is a booking type created by a Booking Manager or Admin. It can span several rooms or a whole day (e.g. a town hall in three joined rooms), and it is allowed past the 4-hour limit. | Events need the same overlap protection as bookings, so they reuse the same table, validator and lock, with fewer limits for these roles. | **A separate events table:** it would need its own overlap check against bookings, and two checks can drift. |
+| Weekends are part of the **office settings** (e.g. Friday and Saturday off), not closures | They repeat every week. Entering 104 closure rows a year would be wrong. | **Closures for weekends too:** works, but is noisy and easy to forget. |
+
+### 4. Calendar with all the bookings
+
+| Decision | Why | Alternatives and why not |
+|---|---|---|
+| A **week view** with rooms as rows and days or hours as columns, and a **month view** showing how busy each day is. Both are built as Angular components with CSS grid, reusing the day bar's layout. | Shows the whole office at once. Admins and Booking Managers can spot free rooms and busy days. It fits the existing design and needs no dependency. | **FullCalendar:** good for personal calendars, but its room-by-time "resource timeline" view is a paid premium plugin, and its styling fights the current design. **Angular Material date components:** a date picker, not a calendar of bookings. |
+| One endpoint, **`GET /api/bookings?from=&to=&roomId=`**, limited to 31 days per request | The calendar loads a week or a month in one request instead of one request per room per day. | **Reuse the per-room day endpoint:** 5 rooms × 31 days would be 155 requests for a month view. |
+| Click a free cell to open the booking form prefilled with the room, day and slot. Users see their own bookings highlighted. | The same flow as the room finder's "Book it", so there is one booking form for everything. | **A separate booking form inside the calendar:** a second form to keep in sync. |
+
+### 5. Reminder notifications
+
+| Decision | Why | Alternatives and why not |
+|---|---|---|
+| **Email first**: a confirmation when a booking is made, a reminder 15 minutes before it starts, and a notice when someone else edits or cancels your booking | Everyone has email, and it works whether or not the app is open. | **Browser push only:** needs permission, and is lost if the user never opened the app on that device. **SMS:** costs money and needs phone numbers. |
+| A **background worker** (.NET `BackgroundService`) checks every minute for reminders due, through a **notifications table** (an outbox) that records what was sent | Sending is retried if the mail server is down, a reminder is never sent twice, and a cancelled booking's reminder is simply not due anymore. | **Send directly when the booking is saved:** a mail server error would fail the booking, and there is nowhere to schedule the 15-minute reminder. **Hangfire or Quartz:** reasonable later, but one periodic query needs no scheduler library. |
+| An **`IEmailSender` interface**, with SMTP in development (e.g. a local test inbox) and a provider such as SendGrid or Microsoft Graph in production | Changing the provider is a configuration change, and tests use a fake. | **Call one provider's SDK directly:** locks the code to that provider. |
+| Later: **Microsoft Teams / Slack messages** and an **`.ics` invite** attached to the email, so the booking lands in Outlook or Google Calendar | People already live in those tools. | **Our own notification centre only:** users would have to come to the app to see it. |
+
+Live updates belong in this phase too. With **SignalR**, an open schedule refreshes when someone else books, so a user is less likely to hit a 409. The alternative, polling every few seconds, means many requests that mostly return nothing.
+
+### 6. Admin dashboards: analytics and logs (Chart.js)
+
+| Decision | Why | Alternatives and why not |
+|---|---|---|
+| **Chart.js**, used directly through a small Angular wrapper component of our own (about 30 lines: create the chart in `afterNextRender`, update it from a signal, destroy it on destroy) | It covers every chart needed here (bar, line, doughnut, heatmap through a plugin). It is MIT-licensed, light, and draws on canvas, which stays fast with a year of data. | **ng2-charts:** a wrapper that adds a dependency and lags behind Angular releases, for very little code saved. **D3:** very flexible, but every chart would be built by hand. **ngx-charts:** heavier, SVG-based, and releases slowly. **Power BI or Grafana:** a separate tool and login, and licences. They are good later for management reports, not inside the app. |
+| The **server aggregates** (`GET /api/admin/stats?from=&to=` returns ready-made series) | The browser receives a few numbers instead of every booking. The heavy queries run where the indexes are, and the endpoint is protected by the Admin policy. | **Download all bookings and compute in the browser:** slow, and it exposes every booking's details to the page. |
+| **What it shows:** occupancy per room and per hour of the day (a heatmap), the busiest days, the average group size compared with room capacity (rooms that are too big or too small), cancellations, no-shows (once check-in exists), and how often the room finder found nothing | These answer the questions an office manager actually has: do we need more rooms, or different-sized ones? | **Raw tables only:** the data is there, but patterns are hard to see. |
+| A **log viewer** in the admin area reads the audit log from phase 1, with filters by user, room, action and date, and a CSV export | Answers "who cancelled this?" without database access. | **Give admins access to the server logs:** too technical, and it mixes in system noise. |
+
+### 7. More ideas worth adding
+
+| Idea | Why | Notes |
+|---|---|---|
+| **Check-in and auto-release:** the booker confirms "I'm here" on a tablet by the door or from their phone; a booking not checked in within 10 minutes is released | A room booked "just in case" is the most common waste in shared offices. This also gives the dashboards a real no-show number. | Needs accounts (phase 1). The release runs in the same background worker as the reminders. |
+| **Recurring bookings** (every Monday 10:00) | Weekly meetings are booked once. | Check every occurrence for overlap under one lock and create all or none (described under "How I would extend this"). |
+| **Room equipment** (screen, video conferencing, whiteboard) as a filter in the room finder | "Best room" depends on more than capacity. | A many-to-many `RoomFeature` table, managed by admins. |
+| **Waiting list:** when the wanted room is taken, ask to be notified if it is cancelled | Turns a 409 into a second chance. | Uses the notification outbox. |
+| **Outlook / Google Calendar sync** (two-way, through Microsoft Graph or the Google Calendar API) | Meetings are usually created in a calendar, not in a booking app. | A large feature. Start with the one-way `.ics` invite from phase 3. |
+| **Several offices** with their own time zones | Growth beyond Cairo. | Already sketched under "How I would extend this": move the zone and the hours onto an `Office` entity. |
+| **Arabic and right-to-left layout** | Many of the office's users would prefer it. | Angular i18n. The CSS would use logical properties (`margin-inline-start`) so the layout mirrors. |
+
+### Principles kept throughout
+
+- **The server stays the authority.** Every new rule (roles, closures, per-room hours) is enforced in the API, and the frontend only mirrors it for a better experience.
+- **One booking path.** Bookings, events, recurring meetings and edits all go through the same validator, overlap check and per-room lock, so the rule "no double bookings" can't be bypassed.
+- **Nothing is lost silently.** Rooms are deactivated, not deleted; bookings affected by a rule change are listed, not cancelled; every change is in the audit log.
+- **A dependency must earn its place.** Chart.js, an identity provider and an email provider do work we shouldn't build ourselves. Small things, like a chart wrapper or a minute-by-minute job, stay in our own code.
